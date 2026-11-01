@@ -110,3 +110,5 @@ LVGL 界面及 DMA2D 搬运对比：`fct run lvgl-cpu` / `fct run lvgl-dma2d`，
 
 局部刷新与 CPU 空闲/后台任务对照：`fct run lvgl-partial-cpu` / `fct run lvgl-partial-dma2d`，
 详见 [lvgl-partial-refresh.md](lvgl-partial-refresh.md)。
+
+电容触摸/LVGL 指针输入：`fct run touch`，见 [touch-tests.md](touch-tests.md)。

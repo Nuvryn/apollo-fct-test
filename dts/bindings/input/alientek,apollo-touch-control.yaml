@@ -1,0 +1,12 @@
+description: Apollo RGB LCD connector touch reset and interrupt controls
+compatible: "alientek,apollo-touch-control"
+include: base.yaml
+properties:
+  reset-gpios:
+    type: phandle-array
+    required: true
+    description: Active-low capacitive touch reset
+  int-gpios:
+    type: phandle-array
+    required: true
+    description: Touch interrupt input, used as an input during polling

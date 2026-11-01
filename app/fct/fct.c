@@ -37,6 +37,7 @@ static const fct_case_t s_cases[] = {
     {{"lvgl-draw-dma2d", "Native DMA2D fill/blend + CPU flush; observe and confirm", true, 120000}, fct_run_lvgl_draw_dma2d},
     {{"lvgl-partial-cpu", "Dirty regions + CPU copy; background latency and CPU idle", true, 120000}, fct_run_lvgl_partial_cpu},
     {{"lvgl-partial-dma2d", "Dirty regions + IRQ DMA2D copy; background latency and CPU idle", true, 120000}, fct_run_lvgl_partial_dma2d},
+    {{"touch", "Identify FT/GT controller; click five LCD targets and confirm", true, 120000}, fct_run_touch},
 };
 
 static fct_eeprom_read_t s_eeprom_read;
@@ -306,7 +307,8 @@ static void fct_execute(size_t index, bool batch)
     context.can_request = s_can_request;
     context.eeprom_read = s_eeprom_read;
     fct_unlock();
-    bool owns_display = strncmp(s_cases[index].info.id, "lvgl-", 5) == 0 ||
+    bool owns_display = strcmp(s_cases[index].info.id, "touch") == 0 ||
+        strncmp(s_cases[index].info.id, "lvgl-", 5) == 0 ||
         strcmp(s_cases[index].info.id, "lcd") == 0 ||
         strcmp(s_cases[index].info.id, "lcd-dma2d") == 0 || strcmp(s_cases[index].info.id, "dma2d") == 0;
     if (owns_display) { support_lcd_log_suspend(true); }

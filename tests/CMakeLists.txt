@@ -48,3 +48,8 @@ add_executable(lvgl_flush_dma_tests lvgl_flush_dma_tests.c ../backends/support/z
 target_include_directories(lvgl_flush_dma_tests PRIVATE flush_shim dma2d_shim ..)
 target_compile_options(lvgl_flush_dma_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME lvgl_irq_partial_flush COMMAND lvgl_flush_dma_tests)
+
+add_executable(touch_backend_tests touch_backend_tests.c ../backends/hal/zephyr/hal_touch_runtime.c)
+target_include_directories(touch_backend_tests PRIVATE touch_shim dma2d_shim ..)
+target_compile_options(touch_backend_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME touch_ft_gt_protocol COMMAND touch_backend_tests)

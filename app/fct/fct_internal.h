@@ -25,6 +25,7 @@ int fct_run_eeprom_test(fct_context_t *context);
 int fct_run_tls(fct_context_t *context);
 int fct_run_dma2d(fct_context_t *context);
 int fct_run_lcd_dma2d(fct_context_t *context);
+int fct_run_touch(fct_context_t *context);
 int fct_run_lcd(fct_context_t *context);
 int fct_run_lvgl_draw_cpu(fct_context_t *context);
 int fct_run_lvgl_draw_dma2d(fct_context_t *context);

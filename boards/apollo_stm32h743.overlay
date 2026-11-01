@@ -7,6 +7,22 @@
         /delete-property/ zephyr,code-partition;
     };
 
+    /* hardware.md + vendor experiment31: RGB touch connector, not I2C2. */
+    fct_touch_i2c: touch-i2c {
+        compatible = "gpio-i2c";
+        scl-gpios = <&gpioh 6 (GPIO_OPEN_DRAIN | GPIO_PULL_UP)>;
+        sda-gpios = <&gpioi 3 (GPIO_OPEN_DRAIN | GPIO_PULL_UP)>;
+        clock-frequency = <100000>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+        status = "okay";
+    };
+    fct_touch: touch-control {
+        compatible = "alientek,apollo-touch-control";
+        reset-gpios = <&gpioi 8 GPIO_ACTIVE_LOW>;
+        int-gpios = <&gpioh 7 GPIO_ACTIVE_LOW>;
+    };
+
     /* Input polarity is not assumed by the raw-level key test. */
     fct_keys {
         compatible = "gpio-keys";

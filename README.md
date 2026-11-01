@@ -88,3 +88,5 @@ LCD 测试日志：`fct lcd-log test` 查看示例，`fct lcd-log on|off|clear` 
 LVGL 演示与 CPU/DMA2D 刷新对比见 [lvgl-dma2d.md](docs/lvgl-dma2d.md)。
 
 局部刷新与异步 DMA2D 优化见 [lvgl-partial-refresh.md](docs/lvgl-partial-refresh.md)。
+
+RGB 屏触摸测试见 [touch-tests.md](docs/touch-tests.md)。
