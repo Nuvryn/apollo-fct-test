@@ -33,6 +33,8 @@ static const fct_case_t s_cases[] = {
     {{"eeprom-test", "Explicit write test at 0xf8..0xff; backup/restore, power loss may lose data", true, 5000}, fct_run_eeprom_test},
     {{"lvgl-cpu", "LVGL software rendering + CPU flush; observe and confirm", true, 120000}, fct_run_lvgl_cpu},
     {{"lvgl-dma2d", "Same LVGL scene + DMA2D flush; observe and confirm", true, 120000}, fct_run_lvgl_dma2d},
+    {{"lvgl-draw-cpu", "SW fill/blend + CPU flush; observe and confirm", true, 120000}, fct_run_lvgl_draw_cpu},
+    {{"lvgl-draw-dma2d", "Native DMA2D fill/blend + CPU flush; observe and confirm", true, 120000}, fct_run_lvgl_draw_dma2d},
 };
 
 static fct_eeprom_read_t s_eeprom_read;

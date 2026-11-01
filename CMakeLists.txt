@@ -21,7 +21,9 @@ if(ZEPHYR_FIRMWARE)
         backends/support/zephyr/lwip_platform.c
         backends/support/zephyr/lwip_stack.c
         backends/support/zephyr/tls_stack.c
-        backends/support/zephyr/lcd_log.c)
+        backends/support/zephyr/lcd_log.c
+        backends/support/zephyr/lvgl_accel.c)
+    zephyr_link_libraries(-Wl,--wrap=lv_draw_dma2d_configure_and_start_transfer)
     add_subdirectory(third_party/lwip)
     target_link_libraries(app PRIVATE apollo_lwip)
     target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/app)

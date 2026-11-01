@@ -105,3 +105,5 @@ FCT日志可通过 `fct lcd-log on` 镜像到LCD，绘图测试期间自动暂�
 
 LVGL 界面及 DMA2D 搬运对比：`fct run lvgl-cpu` / `fct run lvgl-dma2d`，
 详见 [lvgl-dma2d.md](lvgl-dma2d.md)。
+
+原生 DMA2D 填充/混合绘制对比：`fct run lvgl-draw-cpu` / `fct run lvgl-draw-dma2d`。

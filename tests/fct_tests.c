@@ -781,3 +781,6 @@ int main(void)
 
 int fct_run_lvgl_cpu(fct_context_t *context) { (void) context; return -ENOSYS; }
 int fct_run_lvgl_dma2d(fct_context_t *context) { (void) context; return -ENOSYS; }
+
+int fct_run_lvgl_draw_cpu(fct_context_t *context) { (void) context; return -ENOSYS; }
+int fct_run_lvgl_draw_dma2d(fct_context_t *context) { (void) context; return -ENOSYS; }

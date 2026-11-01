@@ -38,3 +38,8 @@ add_executable(lcd_log_tests lcd_log_tests.c ../backends/support/zephyr/lcd_log.
 target_include_directories(lcd_log_tests PRIVATE can_shim ..)
 target_compile_options(lcd_log_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME lcd_log_render_and_scroll COMMAND lcd_log_tests)
+
+add_executable(lvgl_accel_tests lvgl_accel_tests.c ../backends/support/zephyr/lvgl_accel.c)
+target_include_directories(lvgl_accel_tests PRIVATE lvgl_shim dma2d_shim ..)
+target_compile_options(lvgl_accel_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME lvgl_native_dma2d_adapter COMMAND lvgl_accel_tests)
