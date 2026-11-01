@@ -13,13 +13,17 @@
                 "${env:ZEPHYR_SDK_INSTALL_DIR}/hosttools/openocd/share/openocd/scripts"
             ],
             "configFiles": [
-                "${workspaceFolder}/debug/stlink-stm32h743.cfg"
+                "${workspaceFolder}/debug/stlink-stm32h743-reset.cfg"
             ],
             "rtos": "Zephyr",
             "name": "ST-Link: Build, flash and debug",
             "request": "launch",
             "preLaunchTask": "debug: build",
-            "runToEntryPoint": "main"
+            "runToEntryPoint": "main",
+            "openOCDLaunchCommands": [
+                "init",
+                "reset halt"
+            ]
         },
         {
             "type": "cortex-debug",

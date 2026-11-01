@@ -91,3 +91,13 @@
 - OpenOCD0.12配置解析通过，Zephyr RTOS插件可识别hla_target；未连接实际硬件。
 - 调试配置已启用-Og、线程感知与断言，编译数据库默认导出。
 - build-debug固件编译通过（Flash205128B/RAM204288B），GDB批处理可解析main与_kernel符号；保留上游lwIP既有unused-function警告。
+
+## 2026-11-01：修复 ST-Link V2 的 GDB 连接断开
+
+- 复现GDB remote connection closed，服务端日志为Cortex-M PARTNO0、halt timeout、Flash auto_probe失败。
+- ST-Link V2J37S7、目标电压约3.21V、SWD DPIDR0x6ba02477；降低至100kHz仍失败。
+- 确认NRST接线后，复位下连接可读到Cortex-M7 r1p1与CPUID0x411fc271。
+- 仅connect_assert_srst仍会在GDB连接前重新运行；补充OpenOCD init/reset halt后GDB连接成功。
+- 下载入口改用DAP SWD、NRST复位下连接与提前暂停；保留不主动复位的独立附加入口。
+- 最终请求1MHz（V2实际950kHz），GDB读取CPUID、PC/SP并detach成功；未擦写Flash，未验证main断点。
+- 已关闭诊断OpenOCD服务，避免占用下一次VS Code调试连接。

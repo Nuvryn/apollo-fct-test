@@ -23,7 +23,7 @@
 | SWCLK | PA14 / SWCLK |
 | GND | GND |
 | VTref | 板端3.3V参考电压，具体按调试器型号说明连接 |
-| NRST | 可连接复位信号，当前默认使用软件复位 |
+| NRST | 必须连接板端NRST/RST，下载调试入口使用复位下连接 |
 
 开发板独立供电，VTref是否为输入需按调试器型号确认。
 PA9/PA10连接的CH340仍作为Shell串口，与SWD分开。
@@ -33,7 +33,7 @@ PA9/PA10连接的CH340仍作为Shell串口，与SWD分开。
 1. 在“运行和调试”中选择 **ST-Link: Build, flash and debug**。
 2. 设置断点，按F5。
 3. VS Code先运行configure任务合并 `prj.conf` 和 `debug.conf`，再运行build任务。
-4. Cortex-Debug启动OpenOCD，连接ST-Link、下载ELF并复位运行，停在 `main`。
+4. Cortex-Debug启动OpenOCD，通过NRST复位下连接并先暂停CPU，再连接GDB、下载ELF并运行，停在 `main`。
 5. F10单步跳过、F11单步进入、Shift+F11跳出、F5继续。
 
 首次构建较慢，后续增量编译。也可Ctrl+Shift+B只构建而不连接硬件。
@@ -58,10 +58,13 @@ PA9/PA10连接的CH340仍作为Shell串口，与SWD分开。
 - `.vscode/launch.json`：下载调试与附加两个入口，启用OpenOCD的Zephyr线程插件。
 - `.vscode/tasks.json`：process任务，configure成功后才编译，构建失败不会继续烧录。
 - `debug.conf`：调试用Kconfig片段。
-- `debug/stlink-stm32h743.cfg`：ST-Link HLA SWD、单核、双Flash bank、1MHz SWD。
+- `debug/stlink-stm32h743.cfg`：ST-Link原生DAP SWD、单核、双Flash bank、请求1MHz SWD（V2可能选择950kHz）。
   通过覆盖reset-init速度，避免上游脚本复位时自动升到4MHz。
-- 当前使用 `reset_config none`，不依赖NRST；如程序进入低功耗等导致无法连接，
-  可在连接NRST后将其改为 `reset_config srst_only srst_nogate connect_assert_srst`，尝试复位下连接。
+- `debug/stlink-stm32h743-reset.cfg`：下载入口使用NRST复位下连接；
+  launch.json还在GDB连接前执行 `init`、`reset halt`，避免CPU先运行后无法访问。
+- 附加入口使用基础配置 `reset_config none`，不主动复位；如果运行状态使核心无法访问，
+  附加仍会失败，此时使用下载调试入口恢复，或手动复位暂停后再附加。
+- 原生DAP需要ST-Link V2固件V2J24及以上；本机实际检测为V2J37S7。
 - 找不到OpenOCD/GDB：检查上述环境变量及SDK目录结构；本配置使用SDK自带OpenOCD，不依赖PATH中的openocd。
 - 找不到ST-Link：检查USB驱动、电缆、接地与板端供电，关闭其他占用调试器的程序。
 - 不停在main：Zephyr驱动初始化发生在main之前，先查看串口启动日志；
@@ -69,4 +72,8 @@ PA9/PA10连接的CH340仍作为Shell串口，与SWD分开。
 - 线程列表需要内核已经初始化；早期启动阶段没有完整线程信息属于正常现象。
 
 该入口直接调用工程内OpenOCD配置，不依赖外部板级目录不完整的默认west OpenOCD runner。
-未执行硬件连接、实际烧录或断点命中验证；已完成OpenOCD配置解析及Zephyr插件识别检查。
+已用ST-Link V2实测NRST复位连接、暂停与GDB寄存器读取；未执行实际烧录或main断点命中验证。
+板上原固件未必与本地ELF匹配，首次GDB连接看到的源码位置不能作为固件故障依据；F5重新下载后再判断。
+
+连接旧固件时，Zephyr线程插件可能提示No symbols或size_t布局不匹配。此次连接虽有该提示，
+GDB寄存器读取仍成功；需下载匹配的debug ELF后再验证线程列表。
