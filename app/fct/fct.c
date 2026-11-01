@@ -35,6 +35,8 @@ static const fct_case_t s_cases[] = {
     {{"lvgl-dma2d", "Same LVGL scene + DMA2D flush; observe and confirm", true, 120000}, fct_run_lvgl_dma2d},
     {{"lvgl-draw-cpu", "SW fill/blend + CPU flush; observe and confirm", true, 120000}, fct_run_lvgl_draw_cpu},
     {{"lvgl-draw-dma2d", "Native DMA2D fill/blend + CPU flush; observe and confirm", true, 120000}, fct_run_lvgl_draw_dma2d},
+    {{"lvgl-partial-cpu", "Dirty regions + CPU copy; background latency and CPU idle", true, 120000}, fct_run_lvgl_partial_cpu},
+    {{"lvgl-partial-dma2d", "Dirty regions + IRQ DMA2D copy; background latency and CPU idle", true, 120000}, fct_run_lvgl_partial_dma2d},
 };
 
 static fct_eeprom_read_t s_eeprom_read;

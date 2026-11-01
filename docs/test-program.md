@@ -107,3 +107,6 @@ LVGL 界面及 DMA2D 搬运对比：`fct run lvgl-cpu` / `fct run lvgl-dma2d`，
 详见 [lvgl-dma2d.md](lvgl-dma2d.md)。
 
 原生 DMA2D 填充/混合绘制对比：`fct run lvgl-draw-cpu` / `fct run lvgl-draw-dma2d`。
+
+局部刷新与 CPU 空闲/后台任务对照：`fct run lvgl-partial-cpu` / `fct run lvgl-partial-dma2d`，
+详见 [lvgl-partial-refresh.md](lvgl-partial-refresh.md)。

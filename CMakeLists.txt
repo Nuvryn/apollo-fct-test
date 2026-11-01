@@ -10,7 +10,7 @@ if(ZEPHYR_FIRMWARE)
     find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
     project(apollo_fct_test LANGUAGES C)
     target_sources(app PRIVATE
-        app/fct/lvgl_test.c app/main.c app/fct/fct.c app/fct/basic_tests.c app/fct/can_test.c app/fct/can_args.c app/fct/lcd_test.c app/fct/eeprom_test.c app/fct/dma2d_test.c app/fct/shell.c
+        app/fct/lvgl_partial_test.c app/fct/lvgl_test.c app/main.c app/fct/fct.c app/fct/basic_tests.c app/fct/can_test.c app/fct/can_args.c app/fct/lcd_test.c app/fct/eeprom_test.c app/fct/dma2d_test.c app/fct/shell.c
         backends/osal/zephyr/osal_runtime.c
         backends/hal/zephyr/hal_gpio_runtime.c
         backends/hal/zephyr/hal_i2c_runtime.c
@@ -22,7 +22,8 @@ if(ZEPHYR_FIRMWARE)
         backends/support/zephyr/lwip_stack.c
         backends/support/zephyr/tls_stack.c
         backends/support/zephyr/lcd_log.c
-        backends/support/zephyr/lvgl_accel.c)
+        backends/support/zephyr/lvgl_accel.c
+        backends/support/zephyr/lvgl_flush_dma.c)
     zephyr_link_libraries(-Wl,--wrap=lv_draw_dma2d_configure_and_start_transfer)
     add_subdirectory(third_party/lwip)
     target_link_libraries(app PRIVATE apollo_lwip)

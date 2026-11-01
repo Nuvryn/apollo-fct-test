@@ -1,0 +1,8 @@
+mainmenu "Apollo FCT"
+
+# Custom DMA2D IRQ registration is not represented by an enabled DT driver.
+# H743 CMSIS external interrupt IDs range from 0 through 149.
+config NUM_IRQS
+    default 150 if SOC_STM32H743XX
+
+source "Kconfig.zephyr"

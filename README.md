@@ -86,3 +86,5 @@ EEPROM：`fct eeprom read 0 32` 只读，`fct eeprom test` 测试最后一页并
 LCD 测试日志：`fct lcd-log test` 查看示例，`fct lcd-log on|off|clear` 控制，详见 [LCD 日志](docs/lcd-log.md)。
 
 LVGL 演示与 CPU/DMA2D 刷新对比见 [lvgl-dma2d.md](docs/lvgl-dma2d.md)。
+
+局部刷新与异步 DMA2D 优化见 [lvgl-partial-refresh.md](docs/lvgl-partial-refresh.md)。

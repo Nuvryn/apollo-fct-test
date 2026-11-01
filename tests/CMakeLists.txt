@@ -43,3 +43,8 @@ add_executable(lvgl_accel_tests lvgl_accel_tests.c ../backends/support/zephyr/lv
 target_include_directories(lvgl_accel_tests PRIVATE lvgl_shim dma2d_shim ..)
 target_compile_options(lvgl_accel_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME lvgl_native_dma2d_adapter COMMAND lvgl_accel_tests)
+
+add_executable(lvgl_flush_dma_tests lvgl_flush_dma_tests.c ../backends/support/zephyr/lvgl_flush_dma.c)
+target_include_directories(lvgl_flush_dma_tests PRIVATE flush_shim dma2d_shim ..)
+target_compile_options(lvgl_flush_dma_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME lvgl_irq_partial_flush COMMAND lvgl_flush_dma_tests)

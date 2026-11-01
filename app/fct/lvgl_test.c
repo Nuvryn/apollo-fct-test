@@ -92,6 +92,16 @@ static void ui_stats(lv_obj_t *label, bool dma, unsigned int frame,
     lv_label_set_text(label, text);
 }
 
+void fct_lvgl_init(void)
+{
+    if (!s_initialized)
+    {
+        lv_init();
+        lv_tick_set_cb(k_uptime_get_32);
+        s_initialized = true;
+    }
+}
+
 static int ui_run(fct_context_t *context, bool dma, bool draw_scene, bool native)
 {
     int result = hal_display_ready();
@@ -99,12 +109,7 @@ static int ui_run(fct_context_t *context, bool dma, bool draw_scene, bool native
     {
         return result;
     }
-    if (!s_initialized)
-    {
-        lv_init();
-        lv_tick_set_cb(k_uptime_get_32);
-        s_initialized = true;
-    }
+    fct_lvgl_init();
     support_lvgl_accel_reset_stats();
     result = support_lvgl_accel_select(native);
     if (result != 0)
