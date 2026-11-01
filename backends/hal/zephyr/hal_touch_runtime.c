@@ -52,6 +52,8 @@ int hal_touch_init(hal_touch_info_t *info)
     {
         memcpy(s_info.controller, "FT52xx", 7);
         s_info.version = ((uint16_t) data[0] << 8) | data[1];
+        s_info.raw_width = HAL_DISPLAY_HEIGHT;
+        s_info.raw_height = HAL_DISPLAY_WIDTH;
         s_info.swap_xy = true; /* Vendor 0x7016 landscape convention. */
         *info = s_info;
         result = touch_write_reg(0x00, 0); /* working mode */
@@ -78,9 +80,14 @@ int hal_touch_init(hal_touch_info_t *info)
                 if (result != 0) { return result; }
                 uint16_t x = (uint16_t) data[0] | ((uint16_t) data[1] << 8);
                 uint16_t y = (uint16_t) data[2] | ((uint16_t) data[3] << 8);
-                if (x == HAL_DISPLAY_WIDTH && y == HAL_DISPLAY_HEIGHT) { s_info.swap_xy = false; }
-                else if (x == HAL_DISPLAY_HEIGHT && y == HAL_DISPLAY_WIDTH) { s_info.swap_xy = true; }
-                else { *info = s_info; return -ENOTSUP; }
+                s_info.raw_width = x;
+                s_info.raw_height = y;
+                *info = s_info;
+                /* Native touch coordinates need not equal LTDC pixel counts.
+                 * Reject uninitialized/corrupt extents; never mask invalid samples.
+                 */
+                if (x < 2U || y < 2U || x > 4096U || y > 4096U) { return -ENOTSUP; }
+                s_info.swap_xy = x < y;
                 s_ready = true;
                 break;
             }
@@ -137,8 +144,18 @@ int hal_touch_read(hal_touch_sample_t *sample)
             next.pressed = true;
         }
     }
-    if (s_info.swap_xy) { uint16_t temp = x; x = y; y = temp; }
-    if (next.pressed && (x >= HAL_DISPLAY_WIDTH || y >= HAL_DISPLAY_HEIGHT)) { return -ERANGE; }
+    if (next.pressed && (x >= s_info.raw_width || y >= s_info.raw_height)) { return -ERANGE; }
+    uint16_t width = s_info.raw_width, height = s_info.raw_height;
+    if (s_info.swap_xy)
+    {
+        uint16_t temp = x; x = y; y = temp;
+        temp = width; width = height; height = temp;
+    }
+    if (next.pressed)
+    {
+        x = (uint16_t) ((uint32_t) x * (HAL_DISPLAY_WIDTH - 1U) / (width - 1U));
+        y = (uint16_t) ((uint32_t) y * (HAL_DISPLAY_HEIGHT - 1U) / (height - 1U));
+    }
     next.x = next.pressed ? x : s_last.x;
     next.y = next.pressed ? y : s_last.y;
     s_last = next;

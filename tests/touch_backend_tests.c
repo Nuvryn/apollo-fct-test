@@ -11,7 +11,7 @@
 const struct device test_display = {0};
 static int s_model, s_error, s_write_error;
 static uint16_t s_gt_address = 0x14;
-static bool s_swapped, s_bad_geometry, s_devices = true;
+static bool s_swapped, s_bad_geometry, s_scaled, s_devices = true;
 static uint8_t s_status, s_event;
 static uint16_t s_raw_x, s_raw_y;
 static unsigned int s_ack, s_ft_writes, s_delays;
@@ -58,8 +58,8 @@ int i2c_write_read(const struct device *dev, uint16_t address, const void *write
         else if (number == 0x8048)
         {
             assert(read_size == 4);
-            uint16_t x = s_swapped ? 600 : (s_bad_geometry ? 800 : 1024);
-            uint16_t y = s_swapped ? 1024 : 600;
+            uint16_t x = s_bad_geometry ? 0 : (s_swapped ? (s_scaled ? 480 : 600) : (s_scaled ? 800 : 1024));
+            uint16_t y = s_swapped ? (s_scaled ? 800 : 1024) : (s_scaled ? 480 : 600);
             data[0] = (uint8_t) x; data[1] = (uint8_t) (x >> 8);
             data[2] = (uint8_t) y; data[3] = (uint8_t) (y >> 8);
         }
@@ -129,6 +129,21 @@ int main(void)
     s_write_error = -EIO;
     assert(hal_touch_read(&sample) == -EIO); /* GT frame acknowledgement failure */
     s_write_error = 0;
+    s_scaled = true; s_swapped = false;
+    assert(hal_touch_init(&info) == 0 && info.raw_width == 800 && info.raw_height == 480);
+    s_status = 0x81; s_raw_x = 799; s_raw_y = 479;
+    assert(hal_touch_read(&sample) == 0 && sample.x == 1023 && sample.y == 599);
+    s_raw_x = 400; s_raw_y = 240;
+    assert(hal_touch_read(&sample) == 0 && sample.x == 512 && sample.y == 300);
+    s_raw_x = 800;
+    assert(hal_touch_read(&sample) == -ERANGE);
+    s_swapped = true;
+    assert(hal_touch_init(&info) == 0 && info.swap_xy);
+    s_raw_x = 479; s_raw_y = 799;
+    assert(hal_touch_read(&sample) == 0 && sample.x == 1023 && sample.y == 599);
+    s_raw_x = 0; s_raw_y = 0;
+    assert(hal_touch_read(&sample) == 0 && sample.x == 0 && sample.y == 0);
+    s_scaled = false;
     s_error = -EIO;
     assert(hal_touch_read(&sample) == -EIO);
     s_error = 0; s_swapped = false; s_bad_geometry = true;

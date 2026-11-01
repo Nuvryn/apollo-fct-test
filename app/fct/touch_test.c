@@ -84,12 +84,12 @@ int fct_run_touch(fct_context_t *context)
     int result = hal_touch_init(&info);
     if (result != 0)
     {
-        fct_output("Touch identification failed: %d id=%s addr=0x%02x (PH6/PI3/PI8/PH7)",
-            result, info.controller, info.address);
+        fct_output("Touch identification failed: %d id=%s addr=0x%02x raw=%ux%u (PH6/PI3/PI8/PH7)",
+            result, info.controller, info.address, info.raw_width, info.raw_height);
         return result;
     }
-    fct_output("Touch %s addr=0x%02x version=0x%04x swap_xy=%u",
-        info.controller, info.address, info.version, info.swap_xy ? 1U : 0U);
+    fct_output("Touch %s addr=0x%02x version=0x%04x raw=%ux%u -> 1024x600 swap_xy=%u",
+        info.controller, info.address, info.version, info.raw_width, info.raw_height, info.swap_xy ? 1U : 0U);
     result = hal_display_ready();
     if (result != 0) { return result; }
     fct_lvgl_init();
