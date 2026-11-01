@@ -100,3 +100,5 @@ DMA2D：`dma2d` 自动填充/复制并CPU全屏读回，覆盖显存且背光关
 TLS库自检：`fct run tls`，版本、SHA256、RNG及客户端上下文；尚无网络握手。
 
 AT24C02：`fct eeprom read <offset> <length>` 只读；`fct eeprom test` 显式测试最后一页并恢复；自动批次跳过。详见 [EEPROM 测试](eeprom-tests.md)。
+
+FCT日志可通过 `fct lcd-log on` 镜像到LCD，绘图测试期间自动暂停；见 [LCD 日志](lcd-log.md)。

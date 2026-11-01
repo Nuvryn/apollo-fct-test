@@ -20,7 +20,8 @@ if(ZEPHYR_FIRMWARE)
         backends/support/zephyr/test_fixture.c
         backends/support/zephyr/lwip_platform.c
         backends/support/zephyr/lwip_stack.c
-        backends/support/zephyr/tls_stack.c)
+        backends/support/zephyr/tls_stack.c
+        backends/support/zephyr/lcd_log.c)
     add_subdirectory(third_party/lwip)
     target_link_libraries(app PRIVATE apollo_lwip)
     target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/app)
@@ -65,6 +66,7 @@ add_library(apollo_hal STATIC
 add_library(apollo_support STATIC
     backends/support/${PLATFORM}/network_stack_stub.c
     backends/support/${PLATFORM}/tls_stack_stub.c
+    backends/support/${PLATFORM}/lcd_log_stub.c
     backends/support/${PLATFORM}/console.c
     backends/support/${PLATFORM}/args.c
     backends/support/${PLATFORM}/config_source.c

@@ -8,6 +8,7 @@
 #include "hal/hal_dev.h"
 #include "hal/hal_i2c.h"
 #include "support/test_fixture.h"
+#include "support/lcd_log.h"
 
 typedef struct
 {
@@ -299,6 +300,9 @@ static void fct_execute(size_t index, bool batch)
     context.can_request = s_can_request;
     context.eeprom_read = s_eeprom_read;
     fct_unlock();
+    bool owns_display = strcmp(s_cases[index].info.id, "lcd") == 0 ||
+        strcmp(s_cases[index].info.id, "lcd-dma2d") == 0 || strcmp(s_cases[index].info.id, "dma2d") == 0;
+    if (owns_display) { support_lcd_log_suspend(true); }
     result = fct_checkpoint(&context);
     if (result == 0 && batch && s_cases[index].info.interactive)
     {
@@ -339,6 +343,7 @@ static void fct_execute(size_t index, bool batch)
     s_results[index] = outcome;
     fct_unlock();
     fct_output("%s %s: %s", s_cases[index].info.id, fct_state_name(outcome.state), outcome.reason);
+    if (owns_display) { support_lcd_log_suspend(false); }
 }
 
 int fct_process_next(uint32_t timeout_ms)

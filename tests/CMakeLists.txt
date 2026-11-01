@@ -4,7 +4,7 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 enable_testing()
 add_executable(fct_tests fct_tests.c ../app/fct/fct.c ../app/fct/basic_tests.c
-    ../app/fct/can_test.c ../app/fct/can_args.c ../app/fct/lcd_test.c ../app/fct/eeprom_test.c ../app/fct/dma2d_test.c)
+    ../app/fct/can_test.c ../app/fct/can_args.c ../app/fct/lcd_test.c ../backends/support/zephyr/lcd_log_stub.c ../app/fct/eeprom_test.c ../app/fct/dma2d_test.c)
 target_include_directories(fct_tests PRIVATE .. ../app)
 target_compile_options(fct_tests PRIVATE -Wall -Wextra -Werror -Wpedantic)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -33,3 +33,8 @@ add_executable(dma2d_backend_tests dma2d_backend_tests.c ../backends/hal/zephyr/
 target_include_directories(dma2d_backend_tests PRIVATE dma2d_shim ..)
 target_compile_options(dma2d_backend_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME dma2d_backend_registers_and_cache COMMAND dma2d_backend_tests)
+
+add_executable(lcd_log_tests lcd_log_tests.c ../backends/support/zephyr/lcd_log.c)
+target_include_directories(lcd_log_tests PRIVATE can_shim ..)
+target_compile_options(lcd_log_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME lcd_log_render_and_scroll COMMAND lcd_log_tests)

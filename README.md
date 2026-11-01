@@ -82,3 +82,5 @@ Zephyr 原生 Mbed TLS 4.1.0：`fct run tls` 验证库初始化，详见 [TLS �
 VS Code＋ST-Link：选择 `ST-Link: Build, flash and debug` 后按F5，见 [调试说明](docs/debugging-stlink.md)。
 
 EEPROM：`fct eeprom read 0 32` 只读，`fct eeprom test` 测试最后一页并恢复，见 [EEPROM 测试](docs/eeprom-tests.md)。
+
+LCD 测试日志：`fct lcd-log test` 查看示例，`fct lcd-log on|off|clear` 控制，详见 [LCD 日志](docs/lcd-log.md)。

@@ -8,6 +8,7 @@
 #include "fct/can_test.h"
 #include "fct/eeprom_test.h"
 #include "fct/shell.h"
+#include "support/lcd_log.h"
 
 void fct_shell_output(const char *text)
 {
@@ -16,6 +17,7 @@ void fct_shell_output(const char *text)
     {
         shell_print(shell, "%s", text);
     }
+    support_lcd_log_write(text);
 }
 
 static int fct_shell_result(const struct shell *shell, int result)
@@ -183,7 +185,28 @@ SHELL_STATIC_SUBCMD_SET_CREATE(s_can_commands,
 SHELL_STATIC_SUBCMD_SET_CREATE(s_i2c_commands,
     SHELL_CMD_ARG(probe, NULL, "Address-only probe, e.g. 0x50; no data write", cmd_probe, 2, 0),
     SHELL_SUBCMD_SET_END);
+static int cmd_lcd_log(const struct shell *shell, size_t argc, char **argv)
+{
+    (void)argc;
+    if (fct_busy()) { return fct_shell_result(shell, -EBUSY); }
+    int result;
+    if (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "test") == 0)
+    {
+        result = support_lcd_log_enable(true);
+        if (result == 0 && strcmp(argv[1], "test") == 0)
+        {
+            fct_shell_output("LCD log DEMO ONLY: readable ASCII text");
+            fct_shell_output("DEMO PASS: sample color, not a hardware test result");
+            fct_shell_output("DEMO FAIL: sample color, not a hardware test result");
+        }
+    }
+    else if (strcmp(argv[1], "off") == 0) { result = support_lcd_log_enable(false); }
+    else if (strcmp(argv[1], "clear") == 0) { result = support_lcd_log_clear(); }
+    else { result = -EINVAL; }
+    return fct_shell_result(shell, result);
+}
 SHELL_STATIC_SUBCMD_SET_CREATE(s_fct_commands,
+    SHELL_CMD_ARG(lcd-log, NULL, "on|off|clear|test; mirror FCT output on LCD", cmd_lcd_log, 2, 0),
     SHELL_CMD_ARG(list, NULL, "List implemented tests", cmd_list, 1, 0),
     SHELL_CMD_ARG(info, NULL, "Describe one test", cmd_info, 2, 0),
     SHELL_CMD_ARG(run, NULL, "Run <id|all>; all excludes interactive tests", cmd_run, 2, 0),
