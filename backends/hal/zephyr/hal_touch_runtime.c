@@ -27,6 +27,54 @@ static int touch_write_reg(uint16_t reg, uint8_t value)
     return i2c_write(s_bus, s_gt ? data : data + 1, s_gt ? 3 : 2, s_info.address);
 }
 
+static bool touch_range_valid(uint16_t width, uint16_t height)
+{
+    return width >= 2U && height >= 2U && width <= 4096U && height <= 4096U;
+}
+
+/* Goodix programming guide: 0x8144 FW, 0x8146 current X/Y output resolution.
+ * 0x8048 is writable configuration, not necessarily the current output range.
+ * Read both; do not enter raw-data/test mode or upload configuration to recover.
+ */
+static int touch_gt_range(void)
+{
+    int runtime_error = 0;
+    for (unsigned int attempt = 0; attempt < 3U; attempt++)
+    {
+        uint8_t runtime[6] = {0};
+        runtime_error = touch_read_reg(0x8144, runtime, sizeof(runtime));
+        if (runtime_error == 0)
+        {
+            s_info.version = (uint16_t) runtime[0] | ((uint16_t) runtime[1] << 8);
+            s_info.raw_width = (uint16_t) runtime[2] | ((uint16_t) runtime[3] << 8);
+            s_info.raw_height = (uint16_t) runtime[4] | ((uint16_t) runtime[5] << 8);
+            s_info.runtime_width = s_info.raw_width;
+            s_info.runtime_height = s_info.raw_height;
+            if (touch_range_valid(s_info.raw_width, s_info.raw_height))
+            {
+                s_info.range_from_runtime = true;
+                break;
+            }
+        }
+        if (attempt < 2U) { k_sleep(K_MSEC(20)); }
+    }
+    uint8_t config[4] = {0};
+    s_info.config_error = touch_read_reg(0x8048, config, sizeof(config));
+    if (s_info.config_error == 0)
+    {
+        s_info.config_width = (uint16_t) config[0] | ((uint16_t) config[1] << 8);
+        s_info.config_height = (uint16_t) config[2] | ((uint16_t) config[3] << 8);
+    }
+    if (s_info.range_from_runtime) { return 0; }
+    if (s_info.config_error == 0 && touch_range_valid(s_info.config_width, s_info.config_height))
+    {
+        s_info.raw_width = s_info.config_width;
+        s_info.raw_height = s_info.config_height;
+        return 0;
+    }
+    return runtime_error != 0 && s_info.config_error != 0 ? runtime_error : -ENOTSUP;
+}
+
 int hal_touch_init(hal_touch_info_t *info)
 {
     if (info == NULL) { return -EINVAL; }
@@ -76,18 +124,10 @@ int hal_touch_init(hal_touch_info_t *info)
                 memcpy(s_info.controller, "GT", 2);
                 memcpy(s_info.controller + 2, data, 4);
                 *info = s_info;
-                result = touch_read_reg(0x8048, data, 4);
-                if (result != 0) { return result; }
-                uint16_t x = (uint16_t) data[0] | ((uint16_t) data[1] << 8);
-                uint16_t y = (uint16_t) data[2] | ((uint16_t) data[3] << 8);
-                s_info.raw_width = x;
-                s_info.raw_height = y;
+                result = touch_gt_range();
                 *info = s_info;
-                /* Native touch coordinates need not equal LTDC pixel counts.
-                 * Reject uninitialized/corrupt extents; never mask invalid samples.
-                 */
-                if (x < 2U || y < 2U || x > 4096U || y > 4096U) { return -ENOTSUP; }
-                s_info.swap_xy = x < y;
+                if (result != 0) { return result; }
+                s_info.swap_xy = s_info.raw_width < s_info.raw_height;
                 s_ready = true;
                 break;
             }

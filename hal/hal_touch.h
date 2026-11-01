@@ -8,6 +8,10 @@ typedef struct {
     uint16_t version;
     /* Native controller coordinate counts before orientation/scaling. */
     uint16_t raw_width, raw_height;
+    uint16_t runtime_width, runtime_height;
+    uint16_t config_width, config_height;
+    int config_error;
+    bool range_from_runtime;
     uint8_t address;
     bool swap_xy;
 } hal_touch_info_t;

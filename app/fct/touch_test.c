@@ -82,6 +82,12 @@ int fct_run_touch(fct_context_t *context)
 {
     hal_touch_info_t info;
     int result = hal_touch_init(&info);
+    if (info.controller[0] == 'G')
+    {
+        fct_output("GT range: runtime=%ux%u selected=%ux%u source=%s cfg=%ux%u cfg_error=%d fw=0x%04x",
+            info.runtime_width, info.runtime_height, info.raw_width, info.raw_height, info.range_from_runtime ? "runtime" : "config/invalid",
+            info.config_width, info.config_height, info.config_error, info.version);
+    }
     if (result != 0)
     {
         fct_output("Touch identification failed: %d id=%s addr=0x%02x raw=%ux%u (PH6/PI3/PI8/PH7)",

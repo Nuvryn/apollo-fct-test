@@ -11,6 +11,8 @@
 const struct device test_display = {0};
 static int s_model, s_error, s_write_error;
 static uint16_t s_gt_address = 0x14;
+static bool s_config_zero, s_runtime_zero;
+static unsigned int s_runtime_reads;
 static bool s_swapped, s_bad_geometry, s_scaled, s_devices = true;
 static uint8_t s_status, s_event;
 static uint16_t s_raw_x, s_raw_y;
@@ -55,11 +57,22 @@ int i2c_write_read(const struct device *dev, uint16_t address, const void *write
             assert(read_size == 4);
             memcpy(data, s_model == 1 ? "911" : "xxxx", 4);
         }
+        else if (number == 0x8144)
+        {
+            assert(read_size == 6);
+            s_runtime_reads++;
+            uint16_t x = s_bad_geometry || s_runtime_zero ? 0 :
+                (s_swapped ? (s_scaled ? 480 : 600) : (s_scaled ? 800 : 1024));
+            uint16_t y = s_runtime_zero ? 0 : (s_swapped ? (s_scaled ? 800 : 1024) : (s_scaled ? 480 : 600));
+            data[0] = 0x34; data[1] = 0x12;
+            data[2] = (uint8_t) x; data[3] = (uint8_t) (x >> 8);
+            data[4] = (uint8_t) y; data[5] = (uint8_t) (y >> 8);
+        }
         else if (number == 0x8048)
         {
             assert(read_size == 4);
-            uint16_t x = s_bad_geometry ? 0 : (s_swapped ? (s_scaled ? 480 : 600) : (s_scaled ? 800 : 1024));
-            uint16_t y = s_swapped ? (s_scaled ? 800 : 1024) : (s_scaled ? 480 : 600);
+            uint16_t x = s_bad_geometry || s_config_zero ? 0 : (s_swapped ? (s_scaled ? 480 : 600) : (s_scaled ? 800 : 1024));
+            uint16_t y = s_config_zero ? 0 : (s_swapped ? (s_scaled ? 800 : 1024) : (s_scaled ? 480 : 600));
             data[0] = (uint8_t) x; data[1] = (uint8_t) (x >> 8);
             data[2] = (uint8_t) y; data[3] = (uint8_t) (y >> 8);
         }
@@ -148,7 +161,16 @@ int main(void)
     assert(hal_touch_read(&sample) == -EIO);
     s_error = 0; s_swapped = false; s_bad_geometry = true;
     assert(hal_touch_init(&info) == -ENOTSUP && hal_touch_read(&sample) == -ENODEV);
-    s_bad_geometry = false; s_model = 2;
+    s_bad_geometry = false;
+    s_config_zero = true; s_runtime_reads = 0;
+    assert(hal_touch_init(&info) == 0 && info.range_from_runtime && info.raw_width == 1024);
+    assert(info.config_width == 0 && info.config_height == 0 && info.version == 0x1234 && s_runtime_reads == 1);
+    s_runtime_zero = true; s_runtime_reads = 0;
+    assert(hal_touch_init(&info) == -ENOTSUP && s_runtime_reads == 3);
+    s_config_zero = false; s_runtime_reads = 0;
+    assert(hal_touch_init(&info) == 0 && !info.range_from_runtime && s_runtime_reads == 3);
+    assert(info.raw_width == 1024 && info.raw_height == 600);
+    s_runtime_zero = false; s_model = 2;
     assert(hal_touch_init(&info) == -ENODEV);
     s_model = 0; s_write_error = -EIO;
     assert(hal_touch_init(&info) == -EIO && hal_touch_read(&sample) == -ENODEV);
