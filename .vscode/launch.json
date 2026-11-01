@@ -1,0 +1,43 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "cortex-debug",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build-debug/zephyr/zephyr.elf",
+            "serverpath": "${env:ZEPHYR_SDK_INSTALL_DIR}/hosttools/openocd/bin/openocd.exe",
+            "armToolchainPath": "${env:GNUARMEMB_TOOLCHAIN_PATH}/bin",
+            "gdbPath": "${env:GNUARMEMB_TOOLCHAIN_PATH}/bin/arm-none-eabi-gdb.exe",
+            "searchDir": [
+                "${env:ZEPHYR_SDK_INSTALL_DIR}/hosttools/openocd/share/openocd/scripts"
+            ],
+            "configFiles": [
+                "${workspaceFolder}/debug/stlink-stm32h743.cfg"
+            ],
+            "rtos": "Zephyr",
+            "name": "ST-Link: Build, flash and debug",
+            "request": "launch",
+            "preLaunchTask": "debug: build",
+            "runToEntryPoint": "main"
+        },
+        {
+            "type": "cortex-debug",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build-debug/zephyr/zephyr.elf",
+            "serverpath": "${env:ZEPHYR_SDK_INSTALL_DIR}/hosttools/openocd/bin/openocd.exe",
+            "armToolchainPath": "${env:GNUARMEMB_TOOLCHAIN_PATH}/bin",
+            "gdbPath": "${env:GNUARMEMB_TOOLCHAIN_PATH}/bin/arm-none-eabi-gdb.exe",
+            "searchDir": [
+                "${env:ZEPHYR_SDK_INSTALL_DIR}/hosttools/openocd/share/openocd/scripts"
+            ],
+            "configFiles": [
+                "${workspaceFolder}/debug/stlink-stm32h743.cfg"
+            ],
+            "rtos": "Zephyr",
+            "name": "ST-Link: Attach (matching debug ELF required)",
+            "request": "attach"
+        }
+    ]
+}

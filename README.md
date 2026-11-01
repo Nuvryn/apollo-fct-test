@@ -78,3 +78,5 @@ RGB LCD（7 寸 1024×600）：`fct run lcd`，详见 [LCD 测试](docs/lcd-test
 DMA2D：`fct run dma2d` 自动读回校验，`fct run lcd-dma2d` 显示图案并人工确认，详见 [LCD 测试](docs/lcd-tests.md)。
 
 Zephyr 原生 Mbed TLS 4.1.0：`fct run tls` 验证库初始化，详见 [TLS 集成](docs/tls-integration.md)。
+
+VS Code＋ST-Link：选择 `ST-Link: Build, flash and debug` 后按F5，见 [调试说明](docs/debugging-stlink.md)。

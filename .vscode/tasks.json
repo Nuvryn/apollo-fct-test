@@ -1,0 +1,50 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "debug: configure",
+            "type": "process",
+            "command": "cmake",
+            "args": [
+                "-G",
+                "Ninja",
+                "-DZEPHYR_FIRMWARE=ON",
+                "-DBOARD=apollo_stm32h743",
+                "-DEXTRA_CONF_FILE=debug.conf",
+                "-S",
+                "${workspaceFolder}",
+                "-B",
+                "${workspaceFolder}/build-debug"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "debug: build",
+            "type": "process",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "${workspaceFolder}/build-debug",
+                "-j",
+                "2"
+            ],
+            "dependsOn": [
+                "debug: configure"
+            ],
+            "dependsOrder": "sequence",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        }
+    ]
+}

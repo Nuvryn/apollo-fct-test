@@ -83,3 +83,11 @@
 - Mbed TLS专用堆64KiB，系统堆32KiB，保留标准大小的收发缓冲区。
 - 删除3.6专用真实库主机测试，保留FCT调度测试；原生库需通过固件编译与板端自检验证。
 - 验证：原生固件、两平台骨架、CTest5/5通过；116个加密库编译项均不含3.6。Flash142184B、RAM202904B，显存不变。
+
+## 2026-11-01：VS Code ST-Link 调试配置
+
+- 新增Cortex-Debug下载/附加入口、顺序构建任务与独立debug.conf，输出到build-debug。
+- 使用环境变量定位SDK OpenOCD及ARM GDB；SWD为1MHz，软件复位，不依赖NRST。
+- OpenOCD0.12配置解析通过，Zephyr RTOS插件可识别hla_target；未连接实际硬件。
+- 调试配置已启用-Og、线程感知与断言，编译数据库默认导出。
+- build-debug固件编译通过（Flash205128B/RAM204288B），GDB批处理可解析main与_kernel符号；保留上游lwIP既有unused-function警告。
