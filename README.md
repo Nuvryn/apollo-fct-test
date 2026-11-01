@@ -80,3 +80,5 @@ DMA2D：`fct run dma2d` 自动读回校验，`fct run lcd-dma2d` 显示图案并
 Zephyr 原生 Mbed TLS 4.1.0：`fct run tls` 验证库初始化，详见 [TLS 集成](docs/tls-integration.md)。
 
 VS Code＋ST-Link：选择 `ST-Link: Build, flash and debug` 后按F5，见 [调试说明](docs/debugging-stlink.md)。
+
+EEPROM：`fct eeprom read 0 32` 只读，`fct eeprom test` 测试最后一页并恢复，见 [EEPROM 测试](docs/eeprom-tests.md)。

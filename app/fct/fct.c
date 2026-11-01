@@ -28,8 +28,11 @@ static const fct_case_t s_cases[] = {
     {{"dma2d", "DMA2D RGB565 fill/copy SDRAM readback; overwrites display, backlight off", false, 10000}, fct_run_dma2d},
     {{"lcd-dma2d", "DMA2D LCD colors/grid; fct confirm pass|fail", true, 60000}, fct_run_lcd_dma2d},
     {{"tls", "Native Mbed TLS SHA256/PSA RNG/client setup only; no handshake", false, 10000}, fct_run_tls},
+    {{"eeprom-read", "Use fct eeprom read <offset> <length>; read only", true, 5000}, fct_run_eeprom_read},
+    {{"eeprom-test", "Explicit write test at 0xf8..0xff; backup/restore, power loss may lose data", true, 5000}, fct_run_eeprom_test},
 };
 
+static fct_eeprom_read_t s_eeprom_read;
 static osal_mutex_t s_lock;
 static osal_mq_t s_requests;
 static bool s_initialized;
@@ -203,7 +206,7 @@ int fct_stop(void)
     return result;
 }
 
-static int fct_start_request(const char *id, const fct_can_request_t *request)
+static int fct_start_request(const char *id, const fct_can_request_t *request, const fct_eeprom_read_t *eeprom)
 {
     int selected = -1;
     int result;
@@ -215,6 +218,7 @@ static int fct_start_request(const char *id, const fct_can_request_t *request)
     {
         return -EINVAL;
     }
+    if (strcmp(id, "eeprom-read") == 0 && eeprom == NULL) { return -EINVAL; }
     if (strcmp(id, "all") != 0)
     {
         for (size_t idx = 0; idx < fct_count(); idx++)
@@ -243,6 +247,7 @@ static int fct_start_request(const char *id, const fct_can_request_t *request)
     {
         s_can_request = *request;
     }
+    if (eeprom != NULL) { s_eeprom_read = *eeprom; }
     /* Reset only the selected session's results before publishing it. */
     for (size_t idx = 0; idx < fct_count(); idx++)
     {
@@ -262,7 +267,7 @@ static int fct_start_request(const char *id, const fct_can_request_t *request)
 
 int fct_start(const char *id)
 {
-    return fct_start_request(id, NULL);
+    return fct_start_request(id, NULL, NULL);
 }
 int fct_start_can(const fct_can_request_t *request)
 {
@@ -271,7 +276,16 @@ int fct_start_can(const fct_can_request_t *request)
     {
         return result;
     }
-    return fct_start_request(request->operation == FCT_CAN_TX ? "can-tx" : "can-rx", request);
+    return fct_start_request(request->operation == FCT_CAN_TX ? "can-tx" : "can-rx", request, NULL);
+}
+
+int fct_start_eeprom_read(const fct_eeprom_read_t *request)
+{
+    if (request == NULL || request->offset >= 256U || request->length == 0U || request->length > 256U - request->offset)
+    {
+        return -EINVAL;
+    }
+    return fct_start_request("eeprom-read", NULL, request);
 }
 
 static void fct_execute(size_t index, bool batch)
@@ -283,6 +297,7 @@ static void fct_execute(size_t index, bool batch)
     fct_lock();
     s_results[index] = outcome;
     context.can_request = s_can_request;
+    context.eeprom_read = s_eeprom_read;
     fct_unlock();
     result = fct_checkpoint(&context);
     if (result == 0 && batch && s_cases[index].info.interactive)
@@ -304,8 +319,15 @@ static void fct_execute(size_t index, bool batch)
         outcome.state = result == 0 ? FCT_PASS : (result == -ECANCELED ? FCT_CANCELLED : FCT_FAIL);
         if (result != 0)
         {
-            (void) snprintf(outcome.reason, sizeof(outcome.reason), "%s (error %d)",
-                result == -ECANCELED ? "cancelled" : (result == -ETIMEDOUT ? "timeout" : "test failed"), result);
+            if (context.failure_reason[0] != '\0')
+            {
+                (void) snprintf(outcome.reason, sizeof(outcome.reason), "%s", context.failure_reason);
+            }
+            else
+            {
+                (void) snprintf(outcome.reason, sizeof(outcome.reason), "%s (error %d)",
+                    result == -ECANCELED ? "cancelled" : (result == -ETIMEDOUT ? "timeout" : "test failed"), result);
+            }
         }
         else
         {

@@ -6,6 +6,7 @@
 #include <zephyr/shell/shell_uart.h>
 #include "fct/fct.h"
 #include "fct/can_test.h"
+#include "fct/eeprom_test.h"
 #include "fct/shell.h"
 
 void fct_shell_output(const char *text)
@@ -155,6 +156,26 @@ static int cmd_can_rx(const struct shell *shell, size_t argc, char **argv)
     (void) argc;
     return cmd_can_submit(shell, argv, false);
 }
+static int cmd_eeprom_read(const struct shell *shell, size_t argc, char **argv)
+{
+    (void)argc;
+    fct_eeprom_read_t request;
+    int result = fct_eeprom_parse_read(argv[1], argv[2], &request);
+    if (result == 0) { result = fct_start_eeprom_read(&request); }
+    if (result == 0) { shell_print(shell, "Accepted EEPROM read; use fct results / fct stop"); }
+    return fct_shell_result(shell, result);
+}
+static int cmd_eeprom_test(const struct shell *shell, size_t argc, char **argv)
+{
+    (void)argc; (void)argv;
+    int result = fct_start("eeprom-test");
+    if (result == 0) { shell_print(shell, "Accepted write/restore test 0xf8..0xff; keep power on; fct results"); }
+    return fct_shell_result(shell, result);
+}
+SHELL_STATIC_SUBCMD_SET_CREATE(s_eeprom_commands,
+    SHELL_CMD_ARG(read, NULL, "<offset:0..255> <length:1..256>; read only", cmd_eeprom_read, 3, 0),
+    SHELL_CMD_ARG(test, NULL, "Write test last page with backup/restore; keep power on", cmd_eeprom_test, 1, 0),
+    SHELL_SUBCMD_SET_END);
 SHELL_STATIC_SUBCMD_SET_CREATE(s_can_commands,
     SHELL_CMD_ARG(tx, NULL, "<bitrate> <std|ext> <id> <hex|->; peer ACK required", cmd_can_tx, 5, 0),
     SHELL_CMD_ARG(rx, NULL, "<bitrate> <std|ext> <id> <wait_ms:10..5000>; normal mode with ACK", cmd_can_rx, 5, 0),
@@ -171,6 +192,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(s_fct_commands,
     SHELL_CMD_ARG(stop, NULL, "Request cancellation", cmd_stop, 1, 0),
     SHELL_CMD_ARG(confirm, NULL, "Confirm current observation: pass|fail", cmd_confirm, 2, 0),
     SHELL_CMD(can, &s_can_commands, "External classic-CAN tests; P10/USB conflict", NULL),
+    SHELL_CMD(eeprom, &s_eeprom_commands, "AT24C02 at 0x50 on I2C2", NULL),
     SHELL_CMD(i2c, &s_i2c_commands, "Manual I2C diagnostics", NULL),
     SHELL_SUBCMD_SET_END);
 SHELL_CMD_REGISTER(fct, &s_fct_commands, "Apollo V1 functional tests", NULL);

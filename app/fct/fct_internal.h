@@ -4,19 +4,24 @@
 
 #include "fct/fct.h"
 #include "fct/can_test.h"
+#include "fct/eeprom_test.h"
 
 typedef struct
 {
     uint32_t started_ms;
     uint32_t timeout_ms;
     char reason[FCT_REASON_SIZE];
+    char failure_reason[FCT_REASON_SIZE];
     fct_can_request_t can_request;
+    fct_eeprom_read_t eeprom_read;
 } fct_context_t;
 
 void fct_output(const char *format, ...);
 int fct_checkpoint(const fct_context_t *context);
 int fct_sleep(const fct_context_t *context, uint32_t delay_ms);
 int fct_wait_confirmation(const fct_context_t *context);
+int fct_run_eeprom_read(fct_context_t *context);
+int fct_run_eeprom_test(fct_context_t *context);
 int fct_run_tls(fct_context_t *context);
 int fct_run_dma2d(fct_context_t *context);
 int fct_run_lcd_dma2d(fct_context_t *context);

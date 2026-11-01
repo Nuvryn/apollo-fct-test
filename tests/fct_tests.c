@@ -364,16 +364,77 @@ hal_i2c_bus_t hal_i2c_get_bus(const char *name)
     (void) name;
     return s_missing_i2c ? NULL : &s_i2c_token;
 }
+static bool s_eeprom_enabled;
+static uint8_t s_eeprom[256];
+static unsigned int s_eeprom_reads, s_eeprom_writes;
+static uint16_t s_eeprom_last_read_length;
+static unsigned int s_eeprom_read_fail, s_eeprom_write_fail, s_eeprom_corrupt_read;
+static bool s_eeprom_write_protected, s_eeprom_cancel_write, s_eeprom_busy_forever;
+static uint32_t s_eeprom_ready_ms;
+static bool s_eeprom_restore_warning;
 int hal_i2c_transfer(hal_i2c_bus_t bus, hal_i2c_msg_t *msgs, uint16_t count)
 {
-    assert(bus != NULL && count == 1U && msgs[0].len == 0U);
+    assert(bus != NULL);
+    if (s_eeprom_enabled)
+    {
+        assert(msgs[0].addr == 0x50);
+        if (count == 2U)
+        {
+            assert(msgs[0].flags == (HAL_I2C_WR | HAL_I2C_NO_STOP) && msgs[0].len == 1U);
+            assert(msgs[1].flags == HAL_I2C_RD && msgs[1].addr == 0x50);
+            unsigned int offset = msgs[0].buf[0];
+            assert(offset + msgs[1].len <= 256U);
+            s_eeprom_reads++;
+            s_eeprom_last_read_length = msgs[1].len;
+            if (s_eeprom_reads == s_eeprom_read_fail) { return -EIO; }
+            memcpy(msgs[1].buf, s_eeprom + offset, msgs[1].len);
+            if (s_eeprom_reads == s_eeprom_corrupt_read) { msgs[1].buf[0] ^= 1U; }
+            return 0;
+        }
+        assert(count == 1U && msgs[0].flags == HAL_I2C_WR);
+        if (msgs[0].len == 0U)
+        {
+            return s_eeprom_busy_forever || s_now < s_eeprom_ready_ms ? -EIO : 0;
+        }
+        assert(msgs[0].len >= 2U && msgs[0].len <= 9U);
+        unsigned int offset = msgs[0].buf[0], length = msgs[0].len - 1U;
+        assert(offset / 8U == (offset + length - 1U) / 8U);
+        assert(offset >= 0xf8 && offset + length <= 256U);
+        s_eeprom_writes++;
+        if (!s_eeprom_write_protected)
+        {
+            /* Transfer error can still leave a partially written page. */
+            memcpy(s_eeprom + offset, msgs[0].buf + 1, s_eeprom_writes == s_eeprom_write_fail ? 3U : length);
+        }
+        s_eeprom_ready_ms = s_now + 2U;
+        if (s_eeprom_cancel_write) { s_eeprom_cancel_write = false; assert(fct_stop() == 0); }
+        return s_eeprom_writes == s_eeprom_write_fail ? -EIO : 0;
+    }
+    assert(count == 1U && msgs[0].len == 0U);
     assert(msgs[0].flags == HAL_I2C_WR);
     s_probe_count++;
     return -EIO;
 }
 
+static void test_eeprom_reset(void)
+{
+    s_eeprom_enabled = true;
+    s_missing_i2c = false;
+    for (unsigned int idx = 0; idx < 256U; idx++) { s_eeprom[idx] = (uint8_t)(idx ^ 0xa7U); }
+    s_eeprom_reads = s_eeprom_writes = 0;
+    s_eeprom_read_fail = s_eeprom_write_fail = s_eeprom_corrupt_read = 0;
+    s_eeprom_write_protected = s_eeprom_cancel_write = s_eeprom_busy_forever = false;
+    s_eeprom_restore_warning = false;
+    s_eeprom_ready_ms = 0;
+}
+static void test_eeprom_original(void)
+{
+    for (unsigned int idx = 0; idx < 256U; idx++) { assert(s_eeprom[idx] == (uint8_t)(idx ^ 0xa7U)); }
+}
+
 static void test_output(const char *text)
 {
+    if (strstr(text, "EEPROM RESTORE FAILED") != NULL) { s_eeprom_restore_warning = true; }
     if (s_cancel_on_start && strncmp(text, "START ", 6) == 0)
     {
         s_cancel_on_start = false;
@@ -400,6 +461,11 @@ static fct_result_t test_result(size_t index, fct_state_t expected)
 {
     fct_result_t result;
     assert(fct_result(index, &result) == 0);
+    if (result.state != expected)
+    {
+        fprintf(stderr, "Unexpected %s: %s, expected %s (%s)\n", fct_info(index)->id,
+            fct_state_name(result.state), fct_state_name(expected), result.reason);
+    }
     assert(result.state == expected);
     return result;
 }
@@ -644,6 +710,70 @@ int main(void)
     s_tls_result = -EIO;
     assert(fct_start("tls") == 0 && fct_process_next(0) == 0);
     (void)test_result(11, FCT_FAIL);
+    fct_eeprom_read_t eeprom_read;
+    assert(fct_eeprom_parse_read("0x00", "256", &eeprom_read) == 0);
+    assert(fct_eeprom_parse_read("255", "2", &eeprom_read) == -EINVAL);
+    assert(fct_eeprom_parse_read("-1", "1", &eeprom_read) == -EINVAL);
+    assert(fct_eeprom_parse_read("0", "0", &eeprom_read) == -EINVAL);
+    assert(fct_eeprom_parse_read("0x100", "1", &eeprom_read) == -EINVAL);
+    assert(fct_eeprom_parse_read("0", "+1", &eeprom_read) == -EINVAL);
+    assert(fct_start("eeprom-read") == -EINVAL);
+    test_eeprom_reset();
+    assert(fct_eeprom_parse_read("0x00", "256", &eeprom_read) == 0);
+    assert(fct_start_eeprom_read(&eeprom_read) == 0);
+    eeprom_read.length = 1; /* Queued parameters are copied. */
+    assert(fct_start("eeprom-test") == -EBUSY);
+    assert(fct_process_next(0) == 0);
+    (void)test_result(12, FCT_PASS);
+    assert(s_eeprom_reads == 1U && s_eeprom_writes == 0U && s_eeprom_last_read_length == 256U);
+    test_eeprom_original();
+    assert(fct_start("eeprom-test") == 0 && fct_process_next(0) == 0);
+    (void)test_result(13, FCT_PASS);
+    assert(s_eeprom_writes == 4U);
+    test_eeprom_original();
+    test_eeprom_reset();
+    s_eeprom_read_fail = 1;
+    assert(fct_start("eeprom-test") == 0 && fct_process_next(0) == 0);
+    (void)test_result(13, FCT_FAIL);
+    assert(s_eeprom_writes == 0U);
+    test_eeprom_reset();
+    s_eeprom_write_fail = 1;
+    assert(fct_start("eeprom-test") == 0 && fct_process_next(0) == 0);
+    (void)test_result(13, FCT_FAIL);
+    assert(s_eeprom_writes == 2U);
+    test_eeprom_original();
+    test_eeprom_reset();
+    s_eeprom_corrupt_read = 2;
+    assert(fct_start("eeprom-test") == 0 && fct_process_next(0) == 0);
+    (void)test_result(13, FCT_FAIL);
+    test_eeprom_original();
+    test_eeprom_reset();
+    s_eeprom_cancel_write = true;
+    assert(fct_start("eeprom-test") == 0 && fct_process_next(0) == 0);
+    (void)test_result(13, FCT_CANCELLED);
+    assert(s_eeprom_writes == 2U);
+    test_eeprom_original();
+    test_eeprom_reset();
+    s_eeprom_write_protected = true;
+    assert(fct_start("eeprom-test") == 0 && fct_process_next(0) == 0);
+    (void)test_result(13, FCT_FAIL);
+    test_eeprom_original();
+    test_eeprom_reset();
+    s_eeprom_write_fail = 4;
+    assert(fct_start("eeprom-test") == 0 && fct_process_next(0) == 0);
+    (void)test_result(13, FCT_FAIL);
+    assert(s_eeprom_restore_warning);
+    assert(strstr(test_result(13, FCT_FAIL).reason, "RESTORE FAILED") != NULL);
+    test_eeprom_reset();
+    s_eeprom_busy_forever = true;
+    assert(fct_start("eeprom-test") == 0 && fct_process_next(0) == 0);
+    (void)test_result(13, FCT_FAIL);
+    assert(s_eeprom_restore_warning);
+    assert(strstr(test_result(13, FCT_FAIL).reason, "RESTORE FAILED") != NULL);
+    s_eeprom_enabled = false;
+    assert(fct_start("all") == 0 && fct_process_next(0) == 0);
+    (void)test_result(12, FCT_SKIP);
+    (void)test_result(13, FCT_SKIP);
     test_can_cases();
     puts("PASS: dispatch, failure isolation, confirmation, cancel, timeout, debounce, wrap, probe, lwip, CAN");
     return 0;
