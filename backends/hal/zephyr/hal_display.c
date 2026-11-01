@@ -41,3 +41,11 @@ int hal_display_read_row(uint16_t y, uint16_t *pixels, uint16_t count)
     (void) count;
     return -ENOSYS;
 }
+
+int hal_display_dma2d_rows(uint16_t y, const uint16_t *pixels, uint16_t height)
+{
+    (void) y;
+    (void) pixels;
+    (void) height;
+    return -ENOSYS;
+}

@@ -42,7 +42,7 @@ int sys_cache_data_flush_and_invd_range(void *addr, size_t size)
 }
 int sys_cache_data_flush_range(void *addr, size_t size)
 {
-    assert((uintptr_t) addr % 32U == 0U && size == sizeof(s_pixels));
+    assert((uintptr_t) addr % 32U == 0U && size != 0U && size % (HAL_DISPLAY_WIDTH * sizeof(uint16_t)) == 0U);
     s_source = addr;
     return s_cache_error;
 }
@@ -90,13 +90,13 @@ void k_sleep(int ms)
     if (!fill)
     {
         assert(DMA2D->FGPFCCR == 2U && DMA2D->FGOR == 0U);
-        assert(DMA2D->FGMAR == (uint32_t) (uintptr_t) s_source && height == 1U);
+        assert(DMA2D->FGMAR == (uint32_t) (uintptr_t) s_source);
     }
     for (uint32_t y = 0; y < height; y++)
     {
         for (uint32_t x = 0; x < width; x++)
         {
-            s_frame[offset + y * HAL_DISPLAY_WIDTH + x] = fill ? (uint16_t) DMA2D->OCOLR : ((uint16_t *) s_source)[x];
+            s_frame[offset + y * HAL_DISPLAY_WIDTH + x] = fill ? (uint16_t) DMA2D->OCOLR : ((uint16_t *) s_source)[y * width + x];
         }
     }
     DMA2D->CR &= ~DMA2D_CR_START;
@@ -129,6 +129,14 @@ int main(void)
     assert(hal_display_read_row(599, s_readback, 1024) == 0);
     assert(memcmp(s_pixels, s_readback, sizeof(s_pixels)) == 0);
     assert(s_prepares == 3U && s_invalidates == 3U && s_resets == 6U);
+    static uint16_t block[HAL_DISPLAY_WIDTH * 3] __attribute__((aligned(32)));
+    for (size_t i = 0; i < HAL_DISPLAY_WIDTH * 3; i++) { block[i] = (uint16_t) i; }
+    assert(hal_display_dma2d_rows(598, block, 3) == -EINVAL);
+    assert(hal_display_dma2d_rows(0, block + 1, 1) == -EINVAL);
+    assert(hal_display_dma2d_rows(0, block, 0) == -EINVAL);
+    assert(hal_display_dma2d_rows(0, NULL, 1) == -EINVAL);
+    assert(hal_display_dma2d_rows(100, block, 3) == 0);
+    assert(memcmp(s_frame + 100 * HAL_DISPLAY_WIDTH, block, sizeof(block)) == 0);
     for (int mode = 1; mode <= 3; mode++)
     {
         s_mode = mode;
@@ -149,3 +157,5 @@ int main(void)
     puts("PASS: DMA2D registers, strides, cache ordering, errors, timeout reset and reuse");
     return 0;
 }
+
+void k_busy_wait(uint32_t us) { (void) us; k_sleep(1); }

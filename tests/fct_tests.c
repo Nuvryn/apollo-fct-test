@@ -778,3 +778,6 @@ int main(void)
     puts("PASS: dispatch, failure isolation, confirmation, cancel, timeout, debounce, wrap, probe, lwip, CAN");
     return 0;
 }
+
+int fct_run_lvgl_cpu(fct_context_t *context) { (void) context; return -ENOSYS; }
+int fct_run_lvgl_dma2d(fct_context_t *context) { (void) context; return -ENOSYS; }

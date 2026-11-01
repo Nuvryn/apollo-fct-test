@@ -102,3 +102,6 @@ TLS库自检：`fct run tls`，版本、SHA256、RNG及客户端上下文；尚�
 AT24C02：`fct eeprom read <offset> <length>` 只读；`fct eeprom test` 显式测试最后一页并恢复；自动批次跳过。详见 [EEPROM 测试](eeprom-tests.md)。
 
 FCT日志可通过 `fct lcd-log on` 镜像到LCD，绘图测试期间自动暂停；见 [LCD 日志](lcd-log.md)。
+
+LVGL 界面及 DMA2D 搬运对比：`fct run lvgl-cpu` / `fct run lvgl-dma2d`，
+详见 [lvgl-dma2d.md](lvgl-dma2d.md)。

@@ -20,5 +20,7 @@ int hal_display_write_row(uint16_t y, const uint16_t *pixels, uint16_t count);
 int hal_display_dma2d_fill(uint16_t x, uint16_t y, uint16_t width, uint16_t height, uint16_t color);
 int hal_display_dma2d_row(uint16_t y, const uint16_t *pixels, uint16_t count);
 /* CPU readback of one complete row, including DMA completion/cache visibility. */
+/* Exclusive owner only; aligned DMA-accessible full-width RGB565 source. */
+int hal_display_dma2d_rows(uint16_t y, const uint16_t *pixels, uint16_t height);
 int hal_display_read_row(uint16_t y, uint16_t *pixels, uint16_t count);
 #endif

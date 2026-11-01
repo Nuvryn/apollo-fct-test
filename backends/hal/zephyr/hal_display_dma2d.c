@@ -19,7 +19,7 @@ static uint16_t *display_dma_framebuffer(void)
 }
 
 static int display_dma_transfer(uint16_t x, uint16_t y, uint16_t width, uint16_t height,
-    uint32_t value, bool fill)
+    uint32_t value, bool fill, const uint16_t *source)
 {
     int result = hal_display_ready();
     if (result != 0)
@@ -44,7 +44,7 @@ static int display_dma_transfer(uint16_t x, uint16_t y, uint16_t width, uint16_t
     }
     if (!fill)
     {
-        result = sys_cache_data_flush_range(s_dma_row, sizeof(s_dma_row));
+        result = sys_cache_data_flush_range((void *) source, (size_t) width * height * sizeof(*source));
         if (result != 0)
         {
             return result;
@@ -68,7 +68,7 @@ static int display_dma_transfer(uint16_t x, uint16_t y, uint16_t width, uint16_t
     {
         DMA2D->FGPFCCR = DISPLAY_DMA_RGB565;
         DMA2D->FGOR = 0;
-        DMA2D->FGMAR = (uint32_t) (uintptr_t) s_dma_row;
+        DMA2D->FGMAR = (uint32_t) (uintptr_t) source;
     }
     __DSB();
     int64_t started_ms = k_uptime_get();
@@ -91,7 +91,7 @@ static int display_dma_transfer(uint16_t x, uint16_t y, uint16_t width, uint16_t
             result = -ETIMEDOUT;
             break;
         }
-        k_sleep(K_MSEC(1));
+        k_busy_wait(1);
     }
     /* Reset on every exit guarantees no writes continue after an error/timeout. */
     __HAL_RCC_DMA2D_FORCE_RESET();
@@ -108,7 +108,7 @@ int hal_display_dma2d_fill(uint16_t x, uint16_t y, uint16_t width, uint16_t heig
     {
         return -EINVAL;
     }
-    return display_dma_transfer(x, y, width, height, color, true);
+    return display_dma_transfer(x, y, width, height, color, true, NULL);
 }
 
 int hal_display_dma2d_row(uint16_t y, const uint16_t *pixels, uint16_t count)
@@ -118,7 +118,7 @@ int hal_display_dma2d_row(uint16_t y, const uint16_t *pixels, uint16_t count)
         return -EINVAL;
     }
     memcpy(s_dma_row, pixels, sizeof(s_dma_row));
-    return display_dma_transfer(0, y, count, 1, 0, false);
+    return display_dma_transfer(0, y, count, 1, 0, false, s_dma_row);
 }
 
 int hal_display_read_row(uint16_t y, uint16_t *pixels, uint16_t count)
@@ -139,4 +139,15 @@ int hal_display_read_row(uint16_t y, uint16_t *pixels, uint16_t count)
     }
     memcpy(pixels, frame + (size_t) y * HAL_DISPLAY_WIDTH, (size_t) count * sizeof(*pixels));
     return 0;
+}
+
+/* Source must be 32-byte aligned AXI SRAM/SDRAM, reserved until return. */
+int hal_display_dma2d_rows(uint16_t y, const uint16_t *pixels, uint16_t height)
+{
+    if (pixels == NULL || ((uintptr_t) pixels & 31U) != 0U || height == 0U ||
+        y >= HAL_DISPLAY_HEIGHT || height > HAL_DISPLAY_HEIGHT - y)
+    {
+        return -EINVAL;
+    }
+    return display_dma_transfer(0, y, HAL_DISPLAY_WIDTH, height, 0, false, pixels);
 }

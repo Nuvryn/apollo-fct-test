@@ -3,6 +3,7 @@
 /* Apollo V1 wiring is defined by docs/hardware.md. */
 / {
     chosen {
+        zephyr,display = &ltdc;
         /delete-property/ zephyr,code-partition;
     };
 

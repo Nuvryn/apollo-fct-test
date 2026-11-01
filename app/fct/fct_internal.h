@@ -26,6 +26,8 @@ int fct_run_tls(fct_context_t *context);
 int fct_run_dma2d(fct_context_t *context);
 int fct_run_lcd_dma2d(fct_context_t *context);
 int fct_run_lcd(fct_context_t *context);
+int fct_run_lvgl_cpu(fct_context_t *context);
+int fct_run_lvgl_dma2d(fct_context_t *context);
 int fct_run_led(fct_context_t *context);
 int fct_run_keys(fct_context_t *context);
 int fct_run_gpio(fct_context_t *context);

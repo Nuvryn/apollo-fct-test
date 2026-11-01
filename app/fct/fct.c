@@ -31,6 +31,8 @@ static const fct_case_t s_cases[] = {
     {{"tls", "Native Mbed TLS SHA256/PSA RNG/client setup only; no handshake", false, 10000}, fct_run_tls},
     {{"eeprom-read", "Use fct eeprom read <offset> <length>; read only", true, 5000}, fct_run_eeprom_read},
     {{"eeprom-test", "Explicit write test at 0xf8..0xff; backup/restore, power loss may lose data", true, 5000}, fct_run_eeprom_test},
+    {{"lvgl-cpu", "LVGL software rendering + CPU flush; observe and confirm", true, 120000}, fct_run_lvgl_cpu},
+    {{"lvgl-dma2d", "Same LVGL scene + DMA2D flush; observe and confirm", true, 120000}, fct_run_lvgl_dma2d},
 };
 
 static fct_eeprom_read_t s_eeprom_read;
@@ -300,7 +302,8 @@ static void fct_execute(size_t index, bool batch)
     context.can_request = s_can_request;
     context.eeprom_read = s_eeprom_read;
     fct_unlock();
-    bool owns_display = strcmp(s_cases[index].info.id, "lcd") == 0 ||
+    bool owns_display = strncmp(s_cases[index].info.id, "lvgl-", 5) == 0 ||
+        strcmp(s_cases[index].info.id, "lcd") == 0 ||
         strcmp(s_cases[index].info.id, "lcd-dma2d") == 0 || strcmp(s_cases[index].info.id, "dma2d") == 0;
     if (owns_display) { support_lcd_log_suspend(true); }
     result = fct_checkpoint(&context);
