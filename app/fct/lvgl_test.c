@@ -19,6 +19,7 @@ static bool s_dma;
 static int s_flush_error;
 static uint64_t s_flush_cycles;
 static unsigned int s_flushes;
+static bool s_measuring;
 
 static void ui_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
@@ -53,14 +54,34 @@ static void ui_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixe
             }
         }
     }
-    s_flush_cycles += (uint32_t) (k_cycle_get_32() - start);
-    s_flushes++;
+    if (s_measuring)
+    {
+        s_flush_cycles += (uint32_t) (k_cycle_get_32() - start);
+        s_flushes++;
+    }
     if (result != 0 && s_flush_error == 0)
     {
         s_flush_error = result;
     }
     /* Synchronous paths: source can only be reused after transfer completion. */
     lv_display_flush_ready(display);
+}
+
+/* During rendering the average describes completed frames; DONE includes all 60. */
+static void ui_stats(lv_obj_t *label, bool dma, unsigned int frame,
+    unsigned int completed, uint64_t cycles, uint64_t flush_cycles, bool done)
+{
+    char text[192];
+    uint64_t us = k_cyc_to_us_floor64(cycles);
+    uint64_t flush_us = k_cyc_to_us_floor64(flush_cycles);
+    uint64_t fps10 = us == 0U ? 0U : (uint64_t) completed * 10000000U / us;
+    (void) snprintf(text, sizeof(text),
+        "%s | Frame %u/%u | %s\nProcessing FPS: %llu.%llu | avg frame: %llu us | avg flush: %llu us",
+        dma ? "DMA2D copy" : "CPU copy", frame, UI_FRAMES, done ? "DONE" : "RUN (average of prior frames)",
+        (unsigned long long) (fps10 / 10U), (unsigned long long) (fps10 % 10U),
+        (unsigned long long) (completed == 0U ? 0U : us / completed),
+        (unsigned long long) (completed == 0U ? 0U : flush_us / completed));
+    lv_label_set_text(label, text);
 }
 
 static int ui_run(fct_context_t *context, bool dma)
@@ -103,12 +124,14 @@ static int ui_run(fct_context_t *context, bool dma)
     lv_obj_t *caption = lv_label_create(screen);
     lv_obj_set_style_text_font(caption, &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_color(caption, lv_color_white(), 0);
-    lv_label_set_text(caption, "Identical scene: software draw; CPU or DMA2D framebuffer copy");
-    lv_obj_align(caption, LV_ALIGN_BOTTOM_MID, 0, -24);
+    lv_obj_set_width(caption, HAL_DISPLAY_WIDTH - 32);
+    lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(caption, LV_ALIGN_BOTTOM_MID, 0, -12);
     s_dma = dma;
     s_flush_error = 0;
     s_flush_cycles = 0;
     s_flushes = 0;
+    s_measuring = true;
     uint64_t total_cycles = 0;
     result = hal_display_blanking(false);
     for (unsigned int frame = 0; result == 0 && frame < UI_FRAMES; frame++)
@@ -119,6 +142,7 @@ static int ui_run(fct_context_t *context, bool dma)
             break;
         }
         uint32_t start = k_cycle_get_32();
+        ui_stats(caption, dma, frame + 1U, frame, total_cycles, s_flush_cycles, false);
         for (unsigned int i = 0; i < 12U; i++)
         {
             lv_obj_set_pos(tiles[i], 70 + (int) (i % 4U) * 240 + (int) (frame % 20U),
@@ -130,9 +154,18 @@ static int ui_run(fct_context_t *context, bool dma)
         result = s_flush_error;
         k_yield();
     }
+    s_measuring = false;
     if (result == 0 && s_flushes != UI_FRAMES)
     {
         result = -EIO;
+    }
+    if (result == 0)
+    {
+        /* Present a persistent result without counting this extra presentation frame. */
+        ui_stats(caption, dma, UI_FRAMES, UI_FRAMES, total_cycles, s_flush_cycles, true);
+        lv_obj_invalidate(screen);
+        lv_refr_now(display);
+        result = s_flush_error;
     }
     /* Verify final framebuffer against the exact LVGL source on both paths. */
     for (uint16_t y = 0; result == 0 && y < HAL_DISPLAY_HEIGHT; y++)
@@ -158,6 +191,9 @@ static int ui_run(fct_context_t *context, bool dma)
         fct_output("Average frame=%llu us, flush=%llu us; final pixels match",
             (unsigned long long) (total_us / UI_FRAMES),
             (unsigned long long) (flush_us / UI_FRAMES));
+        uint64_t fps10 = total_us == 0U ? 0U : (uint64_t) UI_FRAMES * 10000000U / total_us;
+        fct_output("Processing FPS=%llu.%llu (not panel refresh FPS)",
+            (unsigned long long) (fps10 / 10U), (unsigned long long) (fps10 % 10U));
         fct_output("Observe tiles/text; fct confirm pass|fail (timing excludes this wait)");
         result = fct_wait_confirmation(context);
     }
