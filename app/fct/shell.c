@@ -9,6 +9,7 @@
 #include "fct/eeprom_test.h"
 #include "fct/shell.h"
 #include "support/lcd_log.h"
+#include "support/ethernet.h"
 
 void fct_shell_output(const char *text)
 {
@@ -205,7 +206,62 @@ static int cmd_lcd_log(const struct shell *shell, size_t argc, char **argv)
     else { result = -EINVAL; }
     return fct_shell_result(shell, result);
 }
+static int cmd_net_status(const struct shell *shell, size_t argc, char **argv)
+{
+    (void)argc; (void)argv;
+    support_eth_status_t status;
+    int result = support_eth_status(&status);
+    if (result != 0) { return fct_shell_result(shell, result); }
+    shell_print(shell, "ETH initialized=%u link=%u speed=%u duplex=%s fault=%d",
+        status.initialized, status.link_up, status.speed_mbps, status.full_duplex ? "full" : "half", status.fault);
+    shell_print(shell, "PHY=%04x:%04x MAC=%02x:%02x:%02x:%02x:%02x:%02x IP=" SUPPORT_ETH_IP "/24",
+        status.phy_id1, status.phy_id2, status.mac[0], status.mac[1], status.mac[2], status.mac[3], status.mac[4], status.mac[5]);
+    shell_print(shell, "RX=%u TX=%u dropped=%u TX-errors=%u HAL=0x%x DMA=0x%x",
+        status.rx_packets, status.tx_packets, status.dropped, status.tx_errors, status.hal_error, status.dma_error);
+    shell_print(shell, "RX frames=%u error-frames=%u last-error=0x%x raw-log=%s; diagnostic MAC filters enabled",
+        status.rx_frames, status.rx_error_packets, status.last_rx_error, status.rx_log_enabled ? "on" : "off");
+    shell_print(shell, "MACCR=0x%08x DMACSR=0x%08x DMACRCR=0x%08x",
+        status.mac_control, status.dma_status, status.dma_rx_control);
+    shell_print(shell, "MAC RX-unicast=%u CRC-errors=%u alignment-errors=%u MTL-missed=0x%x filter=0x%x",
+        status.rx_good, status.rx_crc_errors, status.rx_alignment_errors, status.rx_missed, status.mac_filter);
+    shell_print(shell, "RX DESC3=%08x %08x %08x %08x",
+        status.rx_desc[0], status.rx_desc[1], status.rx_desc[2], status.rx_desc[3]);
+    return 0;
+}
+static int cmd_net_loopback(const struct shell *shell, size_t argc, char **argv)
+{
+    (void)argc; (void)argv;
+    if (fct_busy()) { return fct_shell_result(shell, -EBUSY); }
+    int result = support_eth_mac_loopback();
+    shell_print(shell, "MAC internal loopback: %s (%d); excludes PHY/cable", result == 0 ? "PASS" : "FAIL", result);
+    return fct_shell_result(shell, result);
+}
+static int cmd_net_phy_loopback(const struct shell *shell, size_t argc, char **argv)
+{
+    (void)argc; (void)argv;
+    if (fct_busy()) { return fct_shell_result(shell, -EBUSY); }
+    int result = support_eth_phy_loopback();
+    shell_print(shell, "PHY near-end loopback: %s (%d); includes RMII, excludes cable; wait for renegotiation",
+        result == 0 ? "PASS" : "FAIL", result);
+    return fct_shell_result(shell, result);
+}
+static int cmd_net_rx_log(const struct shell *shell, size_t argc, char **argv)
+{
+    (void)argc;
+    if (strcmp(argv[1], "on") != 0 && strcmp(argv[1], "off") != 0) { return -EINVAL; }
+    bool enabled = strcmp(argv[1], "on") == 0;
+    support_eth_set_rx_log(enabled);
+    shell_print(shell, "ETH RX raw logging %s; MAC diagnostic filters remain enabled", enabled ? "on" : "off");
+    return 0;
+}
+SHELL_STATIC_SUBCMD_SET_CREATE(s_net_commands,
+    SHELL_CMD_ARG(rx-log, NULL, "on|off; full raw RX dump (default on)", cmd_net_rx_log, 2, 0),
+    SHELL_CMD_ARG(phy-loopback, NULL, "LAN8720 near-end loopback; requires idle FCT and initialized link", cmd_net_phy_loopback, 1, 0),
+    SHELL_CMD_ARG(loopback, NULL, "MAC internal loopback; requires idle FCT and initialized link", cmd_net_loopback, 1, 0),
+    SHELL_CMD_ARG(status, NULL, "Physical LAN8720 link, IP and packet counters", cmd_net_status, 1, 0),
+    SHELL_SUBCMD_SET_END);
 SHELL_STATIC_SUBCMD_SET_CREATE(s_fct_commands,
+    SHELL_CMD(net, &s_net_commands, "Physical Ethernet diagnostics", NULL),
     SHELL_CMD_ARG(lcd-log, NULL, "on|off|clear|test; mirror FCT output on LCD", cmd_lcd_log, 2, 0),
     SHELL_CMD_ARG(list, NULL, "List implemented tests", cmd_list, 1, 0),
     SHELL_CMD_ARG(info, NULL, "Describe one test", cmd_info, 2, 0),

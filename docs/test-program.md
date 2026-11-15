@@ -74,7 +74,7 @@ OSAL 使用四个固定 4096 字节任务槽，FCT 和 lwIP 各占一个；新�
 | ADC、DAC、触摸检测 | 待实现 | 测试电压或回接条件、量程及通过阈值 |
 | USART2/3、RS232/485 | 待实现 | P8/P9 跳线、回环线或外部设备 |
 | CAN / USB | CAN 首版实现，USB 待实现 | CAN 已按文档改为 PA11/PA12；P10 与 USB OTG 互斥，详见 `can-tests.md` |
-| 以太网 | 待实现 | 与串口等复用关系核对、网线与对端 |
+| 以太网 | 已接入，待板端验证 | LAN8720链路、静态IP、UDP回显及PC载荷核对 |
 | SD 卡 | 待实现 | 插卡，默认只读，写入需另行显式选择 |
 | LCD、触摸、摄像头、扩展模块 | 待确认模块与实现 | 实际模块型号、接线和显示/采集判定方法 |
 | RTC、蜂鸣器、红外、单总线等 | 待逐项核对 | 器件参数与必要外部激励；PB12 单总线与 PCF8574 INT 冲突 |
@@ -112,3 +112,7 @@ LVGL 界面及 DMA2D 搬运对比：`fct run lvgl-cpu` / `fct run lvgl-dma2d`，
 详见 [lvgl-partial-refresh.md](lvgl-partial-refresh.md)。
 
 电容触摸/LVGL 指针输入：`fct run touch`，见 [touch-tests.md](touch-tests.md)。
+
+连续发送诊断：`fct run ethernet-tx`每秒向UDP广播端口5002发128字节带序号数据，`fct stop`结束，不自动判通过。
+
+物理LAN8720网口：`fct run ethernet`、`fct net status`，见 [ethernet-tests.md](ethernet-tests.md)。

@@ -25,7 +25,7 @@ int main(void)
     }
     else
     {
-        LOG_INF("lwIP ready: software loopback only, use fct run lwip");
+        LOG_INF("lwIP ready: fct run lwip (loopback), fct run ethernet (cable)");
     }
     return result;
 }

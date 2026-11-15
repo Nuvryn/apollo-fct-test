@@ -53,3 +53,20 @@ add_executable(touch_backend_tests touch_backend_tests.c ../backends/hal/zephyr/
 target_include_directories(touch_backend_tests PRIVATE touch_shim dma2d_shim ..)
 target_compile_options(touch_backend_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME touch_ft_gt_protocol COMMAND touch_backend_tests)
+
+add_executable(ethernet_backend_tests ethernet_backend_tests.c lwip/host_osal.c)
+target_include_directories(ethernet_backend_tests PRIVATE ethernet_shim ..)
+target_link_libraries(ethernet_backend_tests PRIVATE apollo_lwip Threads::Threads)
+target_compile_options(ethernet_backend_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME ethernet_hal_lwip_ownership COMMAND ethernet_backend_tests)
+set_tests_properties(ethernet_hal_lwip_ownership PROPERTIES TIMEOUT 15)
+
+add_executable(osal_queue_result_tests osal_queue_result_tests.c)
+target_include_directories(osal_queue_result_tests PRIVATE ..)
+target_compile_options(osal_queue_result_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME zephyr_queue_error_contract COMMAND osal_queue_result_tests)
+
+add_executable(ethernet_tx_tests ethernet_tx_tests.c ../app/fct/ethernet_tx_test.c)
+target_include_directories(ethernet_tx_tests PRIVATE .. ../app ../third_party/lwip/port ../third_party/lwip/vendor/src/include)
+target_compile_options(ethernet_tx_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME ethernet_continuous_broadcast COMMAND ethernet_tx_tests)

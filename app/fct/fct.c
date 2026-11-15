@@ -38,6 +38,8 @@ static const fct_case_t s_cases[] = {
     {{"lvgl-partial-cpu", "Dirty regions + CPU copy; background latency and CPU idle", true, 120000}, fct_run_lvgl_partial_cpu},
     {{"lvgl-partial-dma2d", "Dirty regions + IRQ DMA2D copy; background latency and CPU idle", true, 120000}, fct_run_lvgl_partial_dma2d},
     {{"touch", "Identify FT/GT controller; click five LCD targets and confirm", true, 120000}, fct_run_touch},
+    {{"ethernet", "LAN8720 cable/link + UDP echo at 192.168.88.210:5001; PC confirmation", true, 90000}, fct_run_ethernet},
+    {{"ethernet-tx", "Continuous UDP broadcast to port 5002 every 1s; fct stop", true, 0}, fct_run_ethernet_tx},
 };
 
 static fct_eeprom_read_t s_eeprom_read;
@@ -125,7 +127,8 @@ int fct_checkpoint(const fct_context_t *context)
     {
         return -ECANCELED;
     }
-    return (uint32_t) (osal_get_tick_ms() - context->started_ms) >= context->timeout_ms ? -ETIMEDOUT : 0;
+    return context->timeout_ms != 0U &&
+        (uint32_t) (osal_get_tick_ms() - context->started_ms) >= context->timeout_ms ? -ETIMEDOUT : 0;
 }
 
 int fct_sleep(const fct_context_t *context, uint32_t delay_ms)

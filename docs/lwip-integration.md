@@ -26,7 +26,7 @@ fct results
 
 编译命令与原固件相同，`compile_commands.json` 自动包含第三方库与移植文件；上游文件字节保留，来源和规范豁免见 `third_party/lwip/README.md`。
 
-## 物理网口待接入
+## 物理网口接入（待板端验证）
 
 按 `hardware.md` 核对的 LAN8720 信号：
 
@@ -39,7 +39,9 @@ fct results
 | TX_EN | PB11 | 与 USART3_RX/P9 复用 |
 | TXD0 / TXD1 | PG13 / PG14 | PG14 资源列为 TXD1，但说明文字误写 TXD0，需要原理图或实板复核 |
 
-文档未明确 PHY 地址/strap 和复位连接，当前不编造这些设备树属性。下一阶段需从原理图、厂家例程或实板 MDIO 探测确定，并核对跳线设置。
+官方实验61已核对PHY管理地址0和PCF8574 P7复位连接。当前增加独立ETH HAL/lwIP netif适配，
+通过 `fct run ethernet` 启动，使用静态IP、ping和UDP回显验证；尚未实板确认，
+详见 [ethernet-tests.md](ethernet-tests.md)。
 
 STM32 Zephyr MAC 驱动依赖网络接口、Ethernet L2 和 `net_pkt`。当前关闭原生网络不等于 MAC 已接给 lwIP；需要确定独立的 L2 收发适配，明确帧复制、所有权、DMA 可访问区、缓存一致性和链路状态通知。当前未修改 Zephyr SDK 或 MAC 驱动，也未启用任何物理 Ethernet 节点。
 

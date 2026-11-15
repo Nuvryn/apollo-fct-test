@@ -301,3 +301,11 @@ PI8（旧T_CS）为电容触摸复位，PH7（旧T_PEN）为中断/状态输入�
 这些旧引脚名兼容电阻触摸接口，不应直接据其名称认定电容屏采用SPI。
 触摸总线独立于PH4/PH5的板载I2C2；控制器型号以实际ID读取为准。
 触摸用例详见 [touch-tests.md](touch-tests.md)。
+
+
+## LAN8720 复位补充（官方实验61）
+
+PHY管理地址0。复位由PCF8574 P7控制，板级软件序列P7高100ms再低100ms；
+PCF8574参考代码地址0x40含R/W位，当前使用7位地址0x20，位于PH4/PH5的I2C2。
+RMII引脚与上表一致，时钟由PHY REFCLKO送到PA1。P8/P9需避免PA2/PB11的串口电路冲突。
+接入与验证范围见 [ethernet-tests.md](ethernet-tests.md)，新增路径尚未板端测试通过。

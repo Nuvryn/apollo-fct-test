@@ -7,6 +7,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/atomic.h>
 #include "osal/osal.h"
+#include "osal_queue_result.h"
 
 #define OSAL_WORKER_STACK_SIZE 4096U
 #define OSAL_WORKER_COUNT 4U
@@ -233,7 +234,7 @@ int osal_mq_send(osal_mq_t queue, const void *message, uint32_t timeout_ms)
     {
         return -EINVAL;
     }
-    return osal_wait_result(k_msgq_put(&native->native, message, osal_timeout(timeout_ms)));
+    return osal_queue_result(k_msgq_put(&native->native, message, osal_timeout(timeout_ms)));
 }
 
 int osal_mq_recv(osal_mq_t queue, void *message, uint32_t timeout_ms)
@@ -243,7 +244,7 @@ int osal_mq_recv(osal_mq_t queue, void *message, uint32_t timeout_ms)
     {
         return -EINVAL;
     }
-    return osal_wait_result(k_msgq_get(&native->native, message, osal_timeout(timeout_ms)));
+    return osal_queue_result(k_msgq_get(&native->native, message, osal_timeout(timeout_ms)));
 }
 
 int osal_mq_destroy(osal_mq_t queue)

@@ -213,3 +213,215 @@
   不假定1024x600作为零值后备，不上传配置表，不照搬例程控制命令。
 - 主机补充配置区零/当前范围有效、两边都零拒绝、当前区零/有效配置后备及有限重试回归。
   普通和调试构建通过。尚未烧录，当前输出尺寸和触摸工作状态待新版板端日志确认。
+
+## 2026-11-01 LAN8720 实体网口接入 lwIP
+
+- 用户确认上一版 GT911 触摸测试已正常。按实验61和硬件文档核对 RMII、PHY地址0、
+  PCF8574 P7复位及PA2/PB11跳线冲突；独立实现当前HAL/lwIP适配，未复制厂家旧版协议栈。
+- 新增 `fct run ethernet`、`fct net status` 和电脑端UDP载荷校验脚本。
+  固定地址192.168.1.30/24，UDP端口5001；原 `fct run lwip` 仍仅测试软件回环。
+- ETH DMA描述符和缓冲由链接器放入SRAM3，配置非缓存，共14016B；
+  RX复制后归还DMA缓冲，TX同步发送有界等待，错误停止MAC并禁止复用。
+  lwIP核心线程负责netif注册和链路变更，Zephyr原生ETH/IP驱动保持关闭。
+- 测试结束后接口仍工作，可继续ping和查看插拔状态；停止测试只关闭UDP测试会话。
+  当前是RX轮询和同步TX功能验证，不代表中断或吞吐量优化完成。
+- 普通版、F5调试版、Zephyr/Linux骨架构建通过，compile_commands.json已生成。
+  主机测试10/10通过，最后一次RX错误处理调整后重跑网口测试通过。
+  电脑脚本本机UDP回环10包通过，并验证错误回包被拒绝。
+- 普通固件Flash423096B、片内主RAM216048B、SRAM3 14016B、SDRAM3999744B；
+  调试版Flash557044B、片内主RAM217448B。软件模拟不验证真实PHY或网线收发。
+- 本阶段未烧录、未提交。待新版固件板端ping、UDP回显载荷核对和插拔链路验证通过，
+  并由用户明确确认后提交；详细步骤见 [ethernet-tests.md](ethernet-tests.md)。
+
+- 网口板端测试前按用户要求，将静态地址改为192.168.88.210/24；电脑示例地址改为192.168.88.10，UDP端口仍为5001。
+
+## 2026-11-01 网口超时清理触发邮箱断言修复
+
+- 板端已识别LAN8720 0007:c0f1，并协商100M全双工；尚未验证ping和UDP通过。
+  UDP等待30秒后出现mailbox tryfetch断言，lwip_tcpip线程触发系统panic。
+- 核对本地Zephyr kernel.h：k_msgq_get/put非阻塞空/满返回-ENOMSG，
+  原OSAL只转换-EAGAIN/-EBUSY，导致lwIP清理空邮箱时断言。
+  队列专用结果转换补齐-ENOMSG到OSAL_ERR_TIMEOUT，不改变互斥锁等对象的错误处理。
+- 新增队列错误合同回归，主机11/11通过；普通与F5调试固件构建通过。
+  未提交，需下载新版验证超时不再崩溃；ping不通仍需RX/TX状态定位，不宣称已经修复。
+
+- 后续板端状态link=1/100M全双工，RX=0、TX=1且无已记录错误，仍不能确认物理收发成功。
+  增加fct net status的实时MACCR、DMACSR、DMACRCR和四个RX DESC3快照；
+  原HAL/DMA错误字段仅为故障快照，零值不能排除轮询模式下的DMA停滞。
+  普通/调试构建和11项主机测试通过，待新版诊断日志，不提前认定根因或提交。
+- 新版板端DMACSR=0x404（TBU/ETI），无RBU/RPS/FBE；MACCR接收和DMACRCR启动位均开启，
+  四个RX DESC3=0x81000000仍归DMA。该快照不足以认定DMA卡死或RMII硬件故障。
+  再增加MAC有效单播、CRC/对齐错误、MTL丢帧和MAC过滤配置诊断；普通/调试构建及网口主机回归通过。
+  注意有效单播计数不包括ARP广播，需结合Ping、ARP表和错误计数分析。待板端日志，保持未提交。
+
+## 2026-11-01 MAC内部回环分层诊断
+
+- PC抓到自己发出的ARP，但无板端回复；用户随后提供的状态仍RX=0、TX=1。
+  尚未收到明确的P8/P9拔下确认，不将此前建议当成已完成的硬件操作。
+- 新增 `fct net loopback`，需接口已初始化且链路up、FCT空闲；互斥锁暂停其他MAC操作，
+  切换100M全双工MAC内部回环，发送带序号100字节帧并完整比对，接收等待上限200ms。
+  正常超时/成功均恢复原配置，HAL故障复位隔离；不经过PHY，不标记实体网口测试通过。
+- 主机11项测试通过，补充回环成功、无回包、错误载荷和配置恢复路径；
+  普通/调试固件构建通过。等待板端回环结果，未提交。
+
+## 2026-11-01 MAC回环板端通过与PHY回环诊断
+
+- 用户新版板端 `fct net loopback` PASS，RX从0变1且MAC有效单播计数1，证明此次内部DMA/MAC收发完整通过。
+  尚无真实ARP或UDP通过结果，P8/P9具体处理状态仍未明确。
+- 新增 `fct net phy-loopback`，复用完整载荷校验，关闭MAC内部回环、启用LAN8720近端回环，
+  强制100M全双工，回读控制字确认，再测试RMII往返；恢复原PHY控制和MAC设置并重启原有自动协商。
+- 核对Microchip LAN8720A手册Basic Control Register（https://ww1.microchip.com/downloads/en/DeviceDoc/00002165B.pdf）。
+  主机11项通过，包括PHY回环成功/超时后控制字恢复；普通/调试构建通过，未提交，待实板PHY回环结果。
+
+## 2026-11-01 PHY回环超时与调试器寄存器核验
+
+- 用户实板再次MAC回环PASS，PHY近端回环-116；实体RX仍为0（总RX=1仅为内部回环）。
+  尚不能直接归因于硬件损坏或软件引脚配置。
+- 复用现有VS Code OpenOCD TCL 50001连接，只读GPIOA/B/C/G和SYSCFG：
+  所有9个RMII/MDIO引脚均AF11、复用模式；PMCR=0x03800000，EPIS_SEL=4即RMII。
+  未重新烧录或复位。为避免固件MDIO并发，短暂halt后读取PHY，再在finally中resume。
+- PHY读取：BMCR=0x1100、BSR=0x782d、reg17=0x2、reg18=0x6000、reg26=0x2、
+  reg27=0xa、reg31=0x1058。BMCR无隔离/掉电/回环位，恢复后链路up。
+  数据手册近端回环和RMII定义复核自Microchip DS00002165C（2024版），
+  https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DataSheets/LAN8720A-LAN8720Ai-Data-Sheet-DS00002165.pdf 。
+- 此轮未改固件；优先确认P8/P9实际拔下结果，再通过TX_EN/REF_CLK/CRS_DV测量或厂家固件对照验证外部路径。
+  保持未提交，不将PHY回环失败写成已经确诊的硬件故障。
+
+
+## 2026-11-01 厂家实验61收发处理审查
+
+- 用户确认厂家固件DHCP可到电脑、ARP仅有电脑请求。审查发现IRQ内直接进入lwIP与主循环重入、TX零等待忽略错误导致pbuf/RX缓冲提前复用风险，以及DHCP双定时器/未停止回退等问题。
+- ARP接收分发、ETHARP标志、ICMP和静态netif地址写入均存在，不需要先选择TCP/UDP模式。尚无IRQ/RX/ARP处理的板端计数，不能把源码问题或厂家同样失败等同于硬件损坏。
+- 未修改厂家源工程和当前固件，未提交。证据与定位点见 [vendor-ethernet-review.md](vendor-ethernet-review.md)。
+
+## 2026-11-01 厂家固件寄存器观察点
+
+- H743 ETH MACCR=0x40028000（RE bit0），DMACRCR=0x40029108（SR bit0），
+  DMACIER=0x40029134（RIE bit6），DMACSR=0x40029160（RI bit6、RBU bit7、RPS bit8、FBE bit12）。
+- 厂家RX表符号DMARxDscrTab，DESC3 bit31为OWN；清零说明CPU可取描述符，但要结合FD/LD和错误位判断完整有效帧。
+  地址0x30040000，由厂家lan8720.c指定；当前Zephyr版本地址由链接器决定，不能沿用厂家固定地址假设。
+- ETH_IRQn=61，NVIC ISER1地址0xe000e104的bit29应置位（厂家中断方案）；当前Zephyr轮询方案不需要该中断。
+  若RI已置位但无IRQ，检查RIE/NVIC/CPU中断屏蔽；若OWN始终DMA且无RI，仅为收帧未被软件观察的证据，仍需排除被IRQ迅速处理。
+- 有效单播计数MMCRUPGR不统计ARP广播，不能用其为零认定没收到ARP。此次未读实板数值。
+
+## 2026-11-01 GitHub阿波罗以太网参考检索
+
+- 找到独立同板工程 https://github.com/whj4674672/stm32h743-atk-apollo-lwip （RT-Thread+lwIP）。
+  实读board/phy_reset.c：I2C2、PCF8574@0x20、P7高100ms再低100ms，与当前复位序列一致。
+  存在lan8742.c、应用固定地址192.168.1.30；未编译/实测，不能作为已验证可烧录固件。
+  issue/1报告lwip/netif.h找不到，需检查构建配置和适配文件完整性。
+- RT-Thread主仓同板BSP README仍标记以太网暂不支持，不能混同上述独立lwIP分支。
+- https://github.com/CatJourney/stm32h743IIT6-lwip-yt8512c-cubemx 是阿波罗V2、YT8512C，不能直接套用本板V1 LAN8720。
+- https://github.com/stm32-hotspot/STM32H7-LwIP-Examples 含H743 Nucleo等平台，适合对照HAL/DMA/cache收发策略；硬件引脚/PHY复位需按本板重配。
+- 本轮仅检索和阅读公开仓库，未拉取替换代码、编译、烧录或提交。
+
+
+## 2026-11-01 原版网络实验使用说明核验
+
+- 按PDF阅读技能核验HAL指南网络章硬件设计和下载验证、LWIP手册及实验61 README。没有“必须拔P8/P9”的实验要求，纠正先前笼统建议。
+- 原版README提醒7寸屏USB供电可能不足，建议外接12V/1A。原理图确认P9的1-3会连接PB11到SP3232输出，3-5则接ATK模块；P8通向串口收发器输入，不能等同为输出争用。
+- LWIP手册第15页示意图与第16页表格引脚不一致，表格和用户源码/实际原理图均指PB11及PCF8574_P7；未据旧图修改代码。
+- 来源、页码及判断边界详见 [vendor-ethernet-test-setup.md](vendor-ethernet-test-setup.md)。仅补正文档，未提交。
+
+## 2026-11-02 连续UDP广播发送诊断
+
+- 按用户要求增加 `fct run ethernet-tx`，链路建立后每约1秒向255.255.255.255:5002发送128字节UDP广播，
+  源192.168.88.210:5001，APOLLO-ETH-TX载荷含递增序号与uptime；广播不依赖ARP回包。
+  独立命令保留原有ethernet回显测试，fct stop主动结束、结果CANCELLED，不自动判断通过。
+- FCT超时0定义为仅显式停止，无自动时间上限；其他用例原有限时行为保留。
+  发送/内存错误或断链退出并释放netbuf/netconn；板端submitted日志仅说明调用成功，需PC抓包证实到达。
+- 主机12/12通过，包括广播目标/端口、序号和间隔、取消、断链和发送/分配失败清理，以及无超时仍可取消。
+  普通/F5调试版构建通过，compile_commands.json已导出。
+  普通Flash425628B、主RAM216200B；调试Flash559852B、主RAM217600B，SRAM3仍14016B。
+- 未烧录，等待用户Wireshark有线网卡过滤udp.dstport == 5002的板端验证；保持未提交。
+
+## 2026-11-02 原始接收与错误帧打印
+
+- 用户要求不按协议筛选收到的数据。默认启用混杂/ReceiveAll和错误/短帧转发，关闭校验错误自动丢弃。
+  HAL完整交付并复制到pbuf后，释放硬件锁，再直接向串口Shell逐行打印长度、RX错误码、MAC/EtherType及全部DMA可见字节。
+- 带硬件RX错误的帧dump后丢弃，不交给lwIP；回环匹配也新增错误标志检查，避免错误帧误判PASS。
+  增加rx_frames/error-frames/last-error状态，以及每秒检查一次、仅变化时输出的CRC/对齐/FIFO计数。
+  `fct net rx-log on|off`只控制日志，当前诊断固件保留宽松MAC过滤；默认on。
+- 主机12/12通过，新增链式帧完整dump、7字节短帧、错误帧记录、日志开关、硬件计数变化及CRC错误回环拒绝的验证。
+  普通/调试构建通过；最后新增CRC回环回归后，定向网口测试通过。
+  普通Flash427088B、主RAM216232B；调试Flash561608B、主RAM217632B，SRAM3仍14016B。
+- 限制：PHY提前丢弃或未形成DMA完整帧的数据无法打印原始字节；内存不足等只报告无法dump。
+  串口低速输出会影响接收吞吐，可能增加高流量丢包。未烧录、未提交，待用户低流量Ping/ARP日志确认。
+
+## 2026-11-02 官方HAL网络例程增加诊断
+
+- 用户指定先用 `E:\temp_file\实验61 网络通信实验` 验证。在该副本的 lan8720.c/.h、ethernetif.c、lwip_comm.c 增加诊断；原文件精确备份至该目录 eth-diag-backup，保存 SHA256 与 changes.diff。
+- 版本标识 `[ETH-DIAG v1]`。每约2秒由主循环输出 PHY、实际IP、ETH中断/RX/TX/ARP计数、HAL返回、MAC/DMA寄存器和RX描述符；收到新帧时输出最近一帧前64字节及ARP目标IP。中断内只记录，保留原版引脚、网络处理和配置。
+- Keil ARMCC V5.06 update 7 build 960 编译通过，0错误、0警告。固件 `E:\temp_file\实验61 网络通信实验\OBJ\Template.hex`，SHA256 `279742bc98f590e8323f041625cbf17829f944f486dc4e4394148cc123eff980`。
+- 官方例程直连无DHCP时回退192.168.1.30/24，PC可设192.168.1.100/24，用 `ping -t -S 192.168.1.100 192.168.1.30`；不运行FCT命令。步骤和日志含义见该例程 ethernet-diagnostics.md。
+- 发送仍保留原版timeout=0，HAL非成功返回不单独作为物理发送失败证据；本次未修复原例程的其他潜在问题。尚未烧录、板端验证待用户完成，未提交。
+
+### 官方诊断v1板端反馈（22:56）
+
+- 用户日志确认运行ETH-DIAG v1，HAL init/start均0，PHY读成功，BSR=782D、SCSR=1058，100M全双工；DHCP超时后实际IP为192.168.1.30。
+- 约32秒观测窗口内IRQ/RI/RX/ARP均0，四个RX DESC3始终C1000000（OWN、IOC、BUF1V置位）；未见完整帧交付。MACCR低两位为3，MAC收发均开启；PFR=0未禁止广播。RX相关PA1/PA7、PC4/PC5的AF均11。
+- DMACSR=404仅ETI/TBU，未置RI/RBU/RPS/FBE。MMC单播、CRC、对齐、missed均0；单播为0不能单独排除广播到达，CRC为0也不证明物理接收路径正常。
+- TX-attempt增长至8，HAL-not-OK同为8，error=4。核对本例程HAL源码：HAL_ETH_Transmit(...,0)启动DMA后若OWN未立即清除就返回HAL_ERROR并置TIMEOUT，此返回不能代替PC抓包判断物理发送是否成功。
+- 现象与Zephyr版本接收停滞相似，优先排查有效帧进入MAC/DMA之前的路径和共同硬件配置，但尚不能仅凭日志判定硬件损坏。附件未含本轮PC网卡/抓包记录，需确保此次PC请求针对1.30且走对应有线接口。板端功能未通过，不提交。
+
+### 官方诊断v2：PA7接收活动捕获
+
+- 按用户要求，在官方副本的lan8720.c/.h和main.c加入EXTI7上升沿捕获，PA7保持AF11；ETH初始化后才使能，避开PHY复位过程。软件触发验证NVIC/向量/处理函数，自检事件不计入真实活动、不点亮LED，也不等于物理线路验证。
+- PA7首次实际触发后锁存点亮DS0/PB1，至复位清除。取消main.c原DS0闪烁；DS1/PB0被RTC使用，保持原行为。中断无printf。
+- 触发后屏蔽EXTI7至少100ms，由主循环重新使能，避免高速信号中断风暴。日志新增events、latched、first-ms、last-ms、当前level、自检及MODER/AF/EXTI路由。events为限频观测活动次数，不是精确边沿数或帧数。
+- Keil ARMCC5构建0错误、0警告；map确认startup向量引用新EXTI9_5_IRQHandler。最终 `E:\temp_file\实验61 网络通信实验\OBJ\Template.hex` SHA256为 `776ae5ce73344d219e282c9fa18b9310f8e45f5b086c2b4773df1a1feed37b88`，启动标识ETH-DIAG v2。
+- 版本前备份及差异在官方副本eth-diag-backup/before-v2，完整原版差异为eth-diag-backup/changes.diff，指南ethernet-diagnostics.md已更新。尚未烧录，捕获功能和自检的板端结果均待用户验证，未提交。
+
+### 官方诊断v2反馈与v3定位升级
+
+- 用户v2日志：selftest=FAIL、events=0、latched=0、level=1；MODER=2、AF=11、EXTI路由0、RTSR=80、IMR位7置位，RX仍0，DS0未亮。自检未通过，不能用无捕获推断无物理活动；单次/持续高电平也不能等同于有效数据帧。用户暂不具备测电压条件，不以此阻断诊断。
+- v2失败原因尚未确定。v3将直接NVIC_SetPendingIRQ与EXTI SWIER触发拆为两阶段，分别记录中断是否到达；软件触发前清SWIER，边沿检测启用，屏蔽CPU中断期间读取SWIER/PR及NVIC挂起/使能位，再恢复中断。打印VTOR/实际向量/期望函数地址和CPU中断屏蔽状态。
+- NVIC直接触发分支不依赖EXTI pending。真实捕获改双边沿，仍限频100ms，DS0仅真实事件锁存；增加约10ms电平采样统计（高/低次数、采样变化次数），不将低速采样未变化当作无短脉冲证据。自检不计入真实活动和LED。
+- Keil构建0错误、0警告，map确认新增handler被启动向量引用。最终官方副本OBJ/Template.hex SHA256 `2d589c026ba0b646e5efe9c2b80a66fd3ba2e1a26d09a32a249a4b354d9ad043`，启动标识ETH-DIAG v3。备份与增量差异在eth-diag-backup/before-v3，指南已更新。
+- 本版只完成软件验证，未烧录，待用户提供启动两阶段自检及Ping时日志；未确认v2失败根因或以太网修复，不提交。
+
+### 官方诊断v3板端反馈（23:27—23:28）
+
+- 用户日志selftest=PASS、IRQ-entries=2，真实events=0、latched=0；两次入口为自检，没有额外捕获事件。此PASS验证软件触发中断路径，仍不能代替物理GPIO边沿测试。
+- t=14000至22002ms期间poll-high从1202增至1969，poll-low与poll-changes始终0，采样level持续1。表明这些采样均读到高电平，且未捕获到真实变化，不代表持续收到有效数据，也不能排除所有采样间短脉冲。
+- DHCP回退192.168.1.30前后现象一致，RX/RI/ARP均0、RX描述符全OWN，MMC各项仍0。下一步在程序运行时拔除网线、不复位，比较PA7的level/poll-low/events与PHY BSR，以区分随接收介质变化的信号和持续常高/线路异常；不能仅凭日志认定PHY或MCU损坏。
+- 本轮只记录板端诊断结果，无固件变更；以太网功能未通过，保持未提交。
+
+### 官方诊断v3拔网线反馈（23:31）
+
+- 用户在程序运行中拔线后BSR=7809（Link位0）、SCSR=0040，PHY可识别断链；PA7仍level=1、poll-high=4454、poll-low=0、poll-changes=0，events=0、IRQ-entries=2、自检PASS。RX仍0。
+- 断链后继续采到高电平，不能解释为PC持续发送有效数据。优先核查PHY CRS_DV到PA7的电气路径、连接和GPIO偏置/读入配置，仍不能单凭此认定PHY损坏。
+- 再核对母板V1.7第1页：LAN8720 U1的11脚为CRS_DV/MODE2，网名RMII_CRS_DV；该页未画该线外部上拉。核心板V1.0第1页确认该网连接PA7/芯片53脚；母板与核心板连接也需纳入检查。HAL_ETH_MspInit将PA7设置AF11、GPIO_NOPULL。
+- 下一项可用软件弱上拉/下拉对比辅助区分悬空/弱偏置与较强高电平来源；仅此不能定位到具体损坏器件。本轮未变更固件、未提交。
+
+### 官方诊断v4：断链后的PA7弱偏置对比
+
+- 按用户“继续”要求，仅在官方副本lan8720.c增加一次自动偏置测试：初始化并启用捕获后，连续两次PHY采样读到断链、时间相隔至少2秒且读取成功时执行。上电先接好网线以满足原版初始化流程，再拔线触发；同一次启动只执行一次。
+- PA7保持AF11，仅变更PUPDR两位，依次NOPULL/PULLDOWN/PULLUP/恢复原偏置。每组等待5ms、每1ms采样一次共64次，打印高/低次数、偏置实际读回值及恢复后的MODER/AF/PULL；结束再读取PHY BSR。总延时约276ms。
+- 测试窗口屏蔽本线EXTI并暂停活动捕获，采样时全局中断保持可用；结束恢复原触发/使能/偏置、清本线pending。人为偏置变化不计入events、不触发DS0，已有活动记录不清零；保留其他GPIO/EXTI位。
+- 软件验证：`python tmp/test_vendor_pa7_bias.py` 抽取实际函数执行主机模拟，通过四种电平模型、三种原偏置、捕获屏蔽/恢复、其他配置位并发变化保留、PHY错误/重连门控、一次执行及时间回绕检查。模拟不验证真实硬件上下拉。日志复制到官方副本OBJ/eth-diag-host-tests.log。
+- Keil ARMCC5编译0错误、0警告；备份/差异与新增行空白检查通过。启动标识ETH-DIAG v4，最终官方副本OBJ/Template.hex SHA256 `f96f38312a27fe52ba8891a356b14836b46edaa1cda5fba21c3713192bb3d908`。before-v4保存版本前源码，指南已更新。
+- 结果仅辅助区分弱偏置可影响的读数与持续高/低来源，不能单独判定断线或器件损坏。本版未烧录，等待用户提供PA7 BIAS日志，未提交。
+
+### v4用户反馈未见PA7日志：核查输出路径
+
+- 用户报告“没有pa7打印”，尚待区分全部PA7日志缺失还是仅BIAS结果缺失，已请求复位后的启动日志与版本标识。
+- 检查最终HEX校验和及内容，确认ETH-DIAG v4、PA7 events、BIAS ready/begin/PULLDOWN字符串均在固件中；map确认main引用capture_init、diag_poll引用bias_probe，未见漏编译证据。
+- main中的capture_init位于lwip_comm_init成功之后；若上电未建立链路、原版初始化仍在重试，PA7初始化与定期日志尚不会执行。需接线启动至BIAS ready后再拔线。另BIAS结果每次启动仅输出一次，应从复位开始记录。
+- 此为基于源码的候选原因，未取得本轮启动日志前不认定根因；无固件变更，未提交。
+
+### v4弱偏置板端结果（23:46）
+
+- 用户随后找到完整BIAS日志，前述“未见打印”问题已澄清。NOPULL=64高/0低，PULLDOWN=0高/64低，PULLUP=64高/0低，RESTORED=64高/0低；各PULL读回0/2/1，restore=OK，MODER=2、AF=11、PULL=0。结束PHY-read=0、BSR=7809、link=0。
+- 真实偏置测试成功输出并恢复配置，人为切换未计入events/亮灯，IRQ-entries仍2。验证范围仅为此诊断功能，不代表以太网收包通过。
+- PA7数字输入能读0和1，电平可由MCU内部弱偏置改变。相较“PHY强输出持续拉高或硬短接3.3V”，现象更支持悬空/弱偏置/输出高阻等方向，不能单独证明断线或定位损坏器件。
+- BCR=1100的标准Isolate(0400)和PowerDown(0800)位均0；其他PHY状态尚需单独核查。下一步可对PC4/RXD0、PC5/RXD1作同类断链偏置对比，区分单独CRS_DV连接异常与整组PHY接收输出异常；有条件再检查PHY11脚至MCU PA7及板间连接导通。
+- 本轮无固件变更，不提交。
+
+## 2026-11-15 按用户要求整理提交与远程推送
+
+- 用户明确要求推送当前工作，按规范中的用户提前提交例外执行；本次提交不代表以太网板端收包验证通过。
+- 保存Zephyr LAN8720/lwIP接入、UDP回显与连续广播、原始接收/寄存器/MAC与PHY回环诊断、OSAL消息队列超时映射及相应测试文档。
+- 仓库外官方例程的ETH-DIAG v4增量保存为tools/vendor-ethernet-diagnostics.json，应用工具按原版和输出SHA256验证五个源文件，保留GB18030/CRLF与备份；不包含完整厂家工程及固件产物。临时脚本、渲染图片和模拟产物留在tmp并忽略。
+- 推送前检查：主机12/12测试通过；普通及F5调试固件构建通过，两个compile_commands.json均存在；差异空白检查通过。官方补丁在原版副本验证仅检查、精确重现v4、备份、重复执行与任一源文件不匹配时拒绝写入。
+- 历史板端局部结果包括电脑抓到发送数据、MAC内部回环通过及官方v4弱偏置测试运行/恢复成功；当前最终Zephyr版本的实网RX、ARP/Ping、UDP回显仍待排查与重新验证。PC4/PC5偏置对比尚未实现。

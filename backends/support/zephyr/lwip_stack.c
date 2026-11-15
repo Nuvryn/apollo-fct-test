@@ -41,6 +41,14 @@ int support_network_init(void)
     return osal_sem_wait(s_ready, 2000);
 }
 
+bool support_network_is_ready(void)
+{
+    uintptr_t key = osal_critical_enter();
+    bool ready = s_initialized;
+    osal_critical_exit(key);
+    return ready;
+}
+
 static int network_result(err_t result)
 {
     if (result == ERR_OK)

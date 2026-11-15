@@ -1,0 +1,8 @@
+description: Apollo V1 LAN8720 board reset through PCF8574 P7
+compatible: "alientek,apollo-ethernet-control"
+include: base.yaml
+properties:
+  reset-gpios:
+    type: phandle-array
+    required: true
+    description: Board reset control, high asserts reset and low releases it

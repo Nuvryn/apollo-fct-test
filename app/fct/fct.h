@@ -22,7 +22,7 @@ typedef struct
     const char *id;
     const char *description;
     bool interactive;
-    uint32_t timeout_ms;
+    uint32_t timeout_ms; /* Zero: explicit stop only, no elapsed-time limit. */
 } fct_case_info_t;
 
 typedef struct

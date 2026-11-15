@@ -35,7 +35,7 @@ fct stop
 
 命令、接线依据、覆盖边界和测试方法见 [test-program.md](docs/test-program.md)，调试过程见 [调试笔记](docs/apollo开发板调试笔记.md)。尚未烧录验证。
 
-网络协议栈采用 lwIP 2.2.1，已实现基于 OSAL 的系统适配和 UDP/IPv4 软件回环自检；`fct run lwip` 不验证 MAC/PHY 或网线。Zephyr 原生 IP 栈保持关闭，物理网卡收发尚未接入。来源、配置与后续硬件核对项见 [lwip-integration.md](docs/lwip-integration.md)。
+网络协议栈采用 lwIP 2.2.1，已实现基于 OSAL 的系统适配和 UDP/IPv4 软件回环自检；`fct run lwip` 不验证 MAC/PHY 或网线。Zephyr 原生 IP 栈保持关闭，物理网口新增 `fct run ethernet` 接入，待板端验证；连续发送抓包使用 `fct run ethernet-tx`（每秒UDP广播，`fct stop`结束），操作见 [ethernet-tests.md](docs/ethernet-tests.md)。来源、配置与后续硬件核对项见 [lwip-integration.md](docs/lwip-integration.md)。
 
 CAN1 已按文档使用 PA11/PA12（P10），当前固件不可同时使用这些引脚的 USB OTG；USART1 USB 转串口不受影响。`fct run can-loopback` 只验证控制器内部标准/扩展帧；外部收发通过 `fct can tx/rx` 显式指定参数，不会自动执行。命令、接线及判定范围见 [can-tests.md](docs/can-tests.md)，尚未实板验证。
 

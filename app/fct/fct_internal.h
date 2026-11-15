@@ -38,6 +38,8 @@ int fct_run_led(fct_context_t *context);
 int fct_run_keys(fct_context_t *context);
 int fct_run_gpio(fct_context_t *context);
 int fct_run_i2c(fct_context_t *context);
+int fct_run_ethernet(fct_context_t *context);
+int fct_run_ethernet_tx(fct_context_t *context);
 int fct_run_lwip(fct_context_t *context);
 int fct_run_can_loopback(fct_context_t *context);
 int fct_run_can_tx(fct_context_t *context);

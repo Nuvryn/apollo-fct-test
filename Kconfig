@@ -5,4 +5,11 @@ mainmenu "Apollo FCT"
 config NUM_IRQS
     default 150 if SOC_STM32H743XX
 
+config APOLLO_ETHERNET
+    bool
+    default y
+    depends on SOC_STM32H743XX
+    select USE_STM32_HAL_ETH
+    select USE_STM32_HAL_GPIO
+
 source "Kconfig.zephyr"

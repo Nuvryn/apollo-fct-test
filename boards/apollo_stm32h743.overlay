@@ -212,3 +212,25 @@
         hsync-active = <0>; vsync-active = <0>; de-active = <0>; pixelclk-active = <0>;
     };
 };
+
+/* Official experiment61: PCF8574 P7 high asserts board PHY reset, low releases. */
+&i2c2 {
+    fct_pcf8574: gpio@20 {
+        compatible = "nxp,pcf857x";
+        reg = <0x20>;
+        gpio-controller;
+        #gpio-cells = <2>;
+        ngpios = <8>;
+        status = "okay";
+    };
+};
+/ {
+    fct_eth_control: ethernet-control {
+        compatible = "alientek,apollo-ethernet-control";
+        reset-gpios = <&fct_pcf8574 7 GPIO_ACTIVE_HIGH>;
+    };
+};
+/* ETH DMA owns a separate, DMA-accessible, noncached SRAM3 region. */
+&sram3 {
+    zephyr,memory-attr = <DT_MEM_ARM_MPU_RAM_NOCACHE>;
+};

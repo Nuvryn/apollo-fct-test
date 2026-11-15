@@ -774,6 +774,15 @@ int main(void)
     assert(fct_start("all") == 0 && fct_process_next(0) == 0);
     (void)test_result(12, FCT_SKIP);
     (void)test_result(13, FCT_SKIP);
+    fct_context_t unlimited = { .started_ms = 0, .timeout_ms = 0 };
+    uint32_t saved_now = s_now;
+    s_now = UINT32_MAX - 10U;
+    assert(fct_checkpoint(&unlimited) == 0);
+    assert(fct_start("ethernet-tx") == 0);
+    assert(fct_stop() == 0);
+    assert(fct_checkpoint(&unlimited) == -ECANCELED);
+    assert(fct_process_next(0) == 0);
+    s_now = saved_now;
     test_can_cases();
     puts("PASS: dispatch, failure isolation, confirmation, cancel, timeout, debounce, wrap, probe, lwip, CAN");
     return 0;
@@ -789,3 +798,7 @@ int fct_run_lvgl_partial_cpu(fct_context_t *context) { (void) context; return -E
 int fct_run_lvgl_partial_dma2d(fct_context_t *context) { (void) context; return -ENOSYS; }
 
 int fct_run_touch(fct_context_t *context) { (void) context; return -ENOSYS; }
+
+int fct_run_ethernet(fct_context_t *context) { (void) context; return -ENOSYS; }
+
+int fct_run_ethernet_tx(fct_context_t *context) { (void) context; return -ENOSYS; }

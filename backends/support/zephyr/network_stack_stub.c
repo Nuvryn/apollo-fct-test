@@ -10,3 +10,5 @@ int support_network_selftest(uint32_t timeout_ms)
     (void) timeout_ms;
     return -ENOSYS;
 }
+
+bool support_network_is_ready(void) { return false; }
