@@ -63,6 +63,8 @@ cmake --build build-linux -j 2
 
 每个构建目录均导出 `compile_commands.json`；切换工具链时必须使用不同目录。Zephyr 离线校验使用 `cmake/zephyr_stubs/`，不可将其加入真实固件。
 
+VS Code CMake Tools 默认按 `.vscode/settings.json` 加载 ARM 交叉工具链，在 `build-zephyr` 中执行骨架校验。真实固件使用上面的固件构建命令，或现有 F5 调试任务。仅在 CMake Tools 中选择 `arm-none-eabi-gcc` 编译器并不足以配置交叉编译；未加载工具链时，Windows 下的编译器探测会带入 `--major-image-version`、`kernel32` 等 Windows 链接参数并失败。更新配置后执行 `CMake: Configure`；若 `build-zephyr` 已缓存其他工具链，先执行 `CMake: Delete Cache and Reconfigure`。
+
 ## 主机逻辑测试
 
 ```powershell
