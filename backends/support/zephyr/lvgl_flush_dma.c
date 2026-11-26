@@ -16,6 +16,12 @@ static volatile int s_irq_result;
 static uint16_t *s_target;
 static uint16_t s_width, s_height;
 
+/**
+ * @brief Acknowledge DMA2D completion/error and wake the waiting worker.
+ * @param[in] arg Unused IRQ argument.
+ * @note No return value. ISR context only: records status and signals a semaphore;
+ *       cache maintenance and LVGL completion run later in worker context.
+ */
 static void flush_irq(const void *arg)
 {
     (void) arg;
@@ -52,6 +58,13 @@ static int target_cache(bool prepare)
     return 0;
 }
 
+/**
+ * @brief Prepare cache ownership and program one interrupt-driven RGB565 rectangle copy.
+ * @param[in] x Destination column; y, width and height define the rectangle.
+ * @param[in] pixels Aligned packed source, retained until support_lvgl_flush_wait() finishes.
+ * @return 0 if DMA starts, or a busy, bounds, readiness or cache error.
+ * @note Exclusive worker use; this adapter resets DMA2D and cannot share an active engine.
+ */
 int support_lvgl_flush_start(uint16_t x, uint16_t y, uint16_t width, uint16_t height,
     const uint16_t *pixels)
 {
@@ -115,6 +128,12 @@ int support_lvgl_flush_start(uint16_t x, uint16_t y, uint16_t width, uint16_t he
     return 0;
 }
 
+/**
+ * @brief Wait up to 100ms, stop/reset DMA2D and restore CPU visibility of destination pixels.
+ * @return 0 or a pending-state, timeout, DMA or cache error.
+ * @note No parameters. Exclusive worker use; hardware is stopped before source
+ *       reuse even on timeout. The caller remains responsible for notifying LVGL.
+ */
 int support_lvgl_flush_wait(void)
 {
     if (!s_pending)

@@ -4,6 +4,9 @@
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include "support/test_fixture.h"
 
+/* Resolve DT properties at build time. Tests receive ordinary names, pin numbers
+ * and polarity values, keeping all Zephyr device types inside the backend.
+ */
 #define TEST_PIN(node, text, mode) {                                   \
     .name = text,                                                      \
     .port_name = DEVICE_DT_NAME(DT_GPIO_CTLR(node, gpios)),            \

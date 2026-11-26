@@ -7,6 +7,13 @@
 #include "support/ethernet.h"
 #include "osal/osal.h"
 
+/**
+ * @brief Bring up LAN8720, echo UDP traffic and ask the PC operator to confirm payloads.
+ * @param[in,out] context Worker case context for cancellation, deadline and result text.
+ * @return 0 after traffic and operator confirmation, or a link, stack or test error.
+ * @note Waits up to 10s for link and 30s for a first packet, then echoes for 5s.
+ *       Owns and deletes its netconn; the shared Ethernet service remains available.
+ */
 int fct_run_ethernet(fct_context_t *context)
 {
     int result = support_eth_start();
@@ -58,6 +65,7 @@ int fct_run_ethernet(fct_context_t *context)
         netconn_delete(socket);
         return -EIO;
     }
+    /* Bound each blocking receive so an idle peer cannot prevent stop/deadline checks. */
     netconn_set_recvtimeout(socket, 100);
     fct_output("UDP echo " SUPPORT_ETH_IP ":%u; send within 30s; echo continues 5s after first packet",
         SUPPORT_ETH_UDP_PORT);

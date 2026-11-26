@@ -4,6 +4,12 @@
 #include <string.h>
 #include "fct/can_test.h"
 
+/**
+ * @brief Parse an unsigned base-detected number with no sign or trailing characters.
+ * @param[in] text Input string; maximum is the inclusive upper bound.
+ * @param[out] value Parsed number, updated only on success; must not be NULL.
+ * @return 0 on success or -EINVAL. Uses errno but does not access hardware.
+ */
 static int can_number(const char *text, uint32_t maximum, uint32_t *value)
 {
     char *end;
@@ -21,6 +27,11 @@ static int can_number(const char *text, uint32_t maximum, uint32_t *value)
     *value = (uint32_t) parsed;
     return 0;
 }
+/**
+ * @brief Decode one payload hex digit, accepting either letter case.
+ * @param[in] character Digit to decode.
+ * @return A nibble in 0..15, or -1 if invalid; has no side effects.
+ */
 static int can_hex(char character)
 {
     if (character >= '0' && character <= '9')
@@ -38,6 +49,15 @@ static int can_hex(char character)
     return -1;
 }
 
+/**
+ * @brief Build and validate an external classic-CAN request from Shell argument strings.
+ * @param[in] transmit true selects TX; false selects RX.
+ * @param[in] bitrate Bus rate string; format is std/ext and id is a numeric identifier.
+ * @param[in] data_or_wait TX uses paired hex digits or "-" for an empty data frame;
+ *                        RX uses a timeout string in milliseconds.
+ * @param[out] output Complete request, written only on success.
+ * @return 0 or -EINVAL. TX completion wait defaults to 1000ms; no task is submitted here.
+ */
 int fct_can_parse(bool transmit, const char *bitrate, const char *format,
     const char *id, const char *data_or_wait, fct_can_request_t *output)
 {

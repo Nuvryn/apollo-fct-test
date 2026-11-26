@@ -1,4 +1,10 @@
-/** @file fct.h @brief Platform-independent functional-test control API. */
+/**
+ * @file fct.h
+ * @brief FCT control API for startup code and Shell queries, submissions and verdicts.
+ * @note Request admission and test completion are separate: after fct_start()
+ *       succeeds, query fct_result() for the outcome. APIs using synchronization
+ *       objects require thread context.
+ */
 #ifndef FCT_FCT_H
 #define FCT_FCT_H
 
@@ -7,6 +13,7 @@
 #include <stdint.h>
 
 #define FCT_REASON_SIZE 96U
+/** Case state; NOT_RUN is the initial state and is restored when a case is selected again. */
 typedef enum
 {
     FCT_NOT_RUN,
@@ -17,14 +24,16 @@ typedef enum
     FCT_CANCELLED
 } fct_state_t;
 
+/** Read-only registry data; interactive cases require individual selection and are skipped by all. */
 typedef struct
 {
     const char *id;
     const char *description;
     bool interactive;
-    uint32_t timeout_ms; /* Zero: explicit stop only, no elapsed-time limit. */
+    uint32_t timeout_ms; /* Overall case timeout in milliseconds; zero disables the limit. */
 } fct_case_info_t;
 
+/** RAM-only result snapshot; elapsed time and reason are filled when case processing ends. */
 typedef struct
 {
     fct_state_t state;
@@ -33,46 +42,90 @@ typedef struct
 } fct_result_t;
 
 /**
- * @brief Initialize the single test worker and its request queue.
- * @param[in] output Optional log callback. It can run in worker context and must
- *                   consume or copy the text before returning.
- * @return 0 on success or a negative errno on failure.
+ * @brief Create the FCT worker, state mutex and request queue once from main().
+ * @param[in] output Optional log callback; consume or copy text before returning.
+ * @return 0 on success, -EALREADY if initialized, or a negative OSAL creation error.
+ * @note Call from a single startup thread. The callback may run in worker context.
+ *       Initialization does not start any tests automatically.
  */
 int fct_init(void (*output)(const char *text));
+
+/**
+ * @brief Get the case count for registry listings and result traversal.
+ * @return Number of registered cases.
+ * @note No parameters or side effects. Valid before initialization.
+ */
 size_t fct_count(void);
+
+/**
+ * @brief Get the fixed description of a case by index.
+ * @param[in] index Registry index in the range 0 to fct_count()-1.
+ * @return Pointer to read-only registry data, or NULL if out of range.
+ * @note Valid before initialization. Do not modify or free the returned object.
+ */
 const fct_case_info_t *fct_info(size_t index);
+
+/**
+ * @brief Convert a case state to its log name.
+ * @param[in] state State to convert.
+ * @return Static string, or "INVALID" for an unknown state.
+ * @note No side effects. Valid before initialization; do not free the string.
+ */
 const char *fct_state_name(fct_state_t state);
 
 /**
- * @brief Copy the current in-memory result for one registered test.
- * @param[in] index Test registry index.
- * @param[out] out Caller-owned snapshot of the result.
- * @return 0 on success or -EINVAL for invalid arguments or before initialization.
+ * @brief Copy a case result under the mutex, including while tests are running.
+ * @param[in] index Case index.
+ * @param[out] out Caller-owned result snapshot.
+ * @return 0 on success; -EINVAL if uninitialized, out of range or out is NULL.
+ * @note Thread context only. Does not modify case state.
  */
 int fct_result(size_t index, fct_result_t *out);
+
+/**
+ * @brief Check for a queued, running or cleaning-up session, or an active I2C probe.
+ * @return true while busy; false if idle or not yet initialized.
+ * @note No parameters; thread context only. This is a snapshot; submission APIs
+ *       make the authoritative admission decision.
+ */
 bool fct_busy(void);
 
 /**
- * @brief Submit a test session to the worker.
- * @param[in] id Registered test ID or "all". Batch runs skip interactive cases.
- * @return 0 if queued or a negative errno if rejected. Read the outcome with fct_result().
+ * @brief Submit an ordinary case or automatic batch and return after admission.
+ * @param[in] id Registered case name or "all", which skips interactive cases.
+ * @return 0 if queued, -EINVAL if uninitialized or missing parameters, -ENOENT
+ *         for an unknown case, -EBUSY if occupied, or another negative queue error.
+ * @note Thread context only. Resets selected results and reserves the session;
+ *       admission does not mean pass. can-tx, can-rx and eeprom-read require
+ *       their dedicated parameterized submission APIs.
  */
 int fct_start(const char *id);
 
 /**
- * @brief Request cooperative cancellation of the current session.
- * @return 0 if requested, -EALREADY if idle, or -EAGAIN before initialization.
- * @note The worker can still be busy with device cleanup after this returns.
+ * @brief Request cancellation of the current session at its checkpoints.
+ * @return 0 if flagged, -EALREADY if idle, or -EAGAIN before initialization.
+ * @note No parameters; thread context only. Does not forcibly abort the worker;
+ *       test execution or cleanup may still be in progress after return.
  */
 int fct_stop(void);
 
 /**
- * @brief Record the operator's verdict for a test awaiting confirmation.
- * @param[in] passed True if the observed hardware behavior is correct.
- * @return 0 if accepted, -EINVAL if confirmation is unavailable, or -EAGAIN
- *         before initialization.
+ * @brief Submit an operator verdict to the case awaiting confirmation.
+ * @param[in] passed true for pass, false for fail.
+ * @return 0 if accepted, -EINVAL if not waiting, already confirmed or cancelled,
+ *         or -EAGAIN before initialization.
+ * @note Thread context only. Updates confirmation state; the worker records the final result.
  */
 int fct_confirm(bool passed);
+
+/**
+ * @brief Probe an address on the test I2C bus synchronously in the calling thread.
+ * @param[in] address Nonreserved 7-bit address in the range 0x08..0x77.
+ * @return 0 for ACK, -EINVAL if uninitialized or invalid, -EBUSY if occupied,
+ *         -ENODEV without a bus, or another negative transfer error.
+ * @note Thread context only. Reserves the session without queueing; ACK does not
+ *       prove device functionality.
+ */
 int fct_i2c_probe(uint16_t address);
 
 #endif

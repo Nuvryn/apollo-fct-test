@@ -28,6 +28,12 @@ static uint64_t s_flush_cycles;
 static unsigned int s_flushes;
 static bool s_measuring;
 
+/**
+ * @brief Copy a full RGB565 frame through the selected CPU or DMA2D path.
+ * @param[in] display LVGL instance; area must cover the screen and pixels holds its frame.
+ * @note No return value. Worker-only callback; latches errors, measures active
+ *       samples and releases the source only after synchronous copying completes.
+ */
 static void ui_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
     uint32_t start = k_cycle_get_32();
@@ -73,7 +79,13 @@ static void ui_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixe
     lv_display_flush_ready(display);
 }
 
-/* During rendering the average describes completed frames; DONE includes all 60. */
+/**
+ * @brief Format processing and flush averages into the scene's statistics label.
+ * @param[in] label Target object; dma selects the copy-mode caption and frame is the display index.
+ * @param[in] completed Number of completed samples represented by cycles and flush_cycles.
+ * @param[in] done true selects the final caption covering all 60 measured frames.
+ * @note No return value. Worker only; updates LVGL state, not hardware counters.
+ */
 static void ui_stats(lv_obj_t *label, bool dma, unsigned int frame,
     unsigned int completed, uint64_t cycles, uint64_t flush_cycles, bool done)
 {
@@ -90,6 +102,11 @@ static void ui_stats(lv_obj_t *label, bool dma, unsigned int frame,
     lv_label_set_text(label, text);
 }
 
+/**
+ * @brief Initialize LVGL once and connect its millisecond tick to Zephyr uptime.
+ * @note No parameters or return value. Called serially by FCT display/input tests;
+ *       the static guard is not a lock for concurrent callers.
+ */
 void fct_lvgl_init(void)
 {
     if (!s_initialized)
@@ -100,6 +117,14 @@ void fct_lvgl_init(void)
     }
 }
 
+/**
+ * @brief Run the shared fixed-workload rendering benchmark and verify its final pixels.
+ * @param[in,out] context Worker case context for checkpoints and result text.
+ * @param[in] dma Select DMA2D copying; draw_scene selects the drawing comparison scene.
+ * @param[in] native Enable LVGL's native DMA2D drawing adapter independently of copying.
+ * @return 0 after readback, operator verdict and cleanup, or a negative error.
+ * @note Owns LVGL/display state for the case; processing FPS is not panel scanout FPS.
+ */
 static int ui_run(fct_context_t *context, bool dma, bool draw_scene, bool native)
 {
     int result = hal_display_ready();
@@ -271,19 +296,35 @@ static int ui_run(fct_context_t *context, bool dma, bool draw_scene, bool native
     return result;
 }
 
+/**
+ * @brief Run the full-frame scene with software drawing and CPU copies.
+ * @param[in,out] context Worker case context; returns the shared benchmark status.
+ */
 int fct_run_lvgl_cpu(fct_context_t *context)
 {
     return ui_run(context, false, false, false);
 }
+/**
+ * @brief Run the same full-frame scene with software drawing and DMA2D copies.
+ * @param[in,out] context Worker case context; returns the shared benchmark status.
+ */
 int fct_run_lvgl_dma2d(fct_context_t *context)
 {
     return ui_run(context, true, false, false);
 }
 
+/**
+ * @brief Run the drawing comparison scene with software drawing and CPU copies.
+ * @param[in,out] context Worker case context; returns the shared benchmark status.
+ */
 int fct_run_lvgl_draw_cpu(fct_context_t *context)
 {
     return ui_run(context, false, true, false);
 }
+/**
+ * @brief Run the drawing comparison scene with native DMA2D drawing and CPU copies.
+ * @param[in,out] context Worker case context; returns the shared benchmark status.
+ */
 int fct_run_lvgl_draw_dma2d(fct_context_t *context)
 {
     return ui_run(context, false, true, true);

@@ -31,6 +31,12 @@ static const uint16_t *s_source;
 static uint64_t s_bytes, s_wait_cycles;
 static uint32_t s_chunks;
 
+/**
+ * @brief Measure scheduling lateness against absolute 20ms deadlines during rendering.
+ * @param[in] a Unused thread argument; b and c are also unused.
+ * @note No return value. Runs in the probe thread, signals initial readiness and
+ *       exits when s_bg_running clears. The worker reads statistics only after join.
+ */
 static void background(void *a, void *b, void *c)
 {
     (void) a;
@@ -59,6 +65,12 @@ static void background(void *a, void *b, void *c)
     }
 }
 
+/**
+ * @brief Compare one destination rectangle against packed source rows before source reuse.
+ * @param[in] area Screen rectangle; source holds its RGB565 pixels.
+ * @return 0 for identical rows, -ENODEV without a framebuffer, or -EIO for mismatch.
+ * @note Worker only, after copy completion and any required cache invalidation.
+ */
 static int verify_chunk(const lv_area_t *area, const uint16_t *source)
 {
     uint16_t *frame = display_get_framebuffer(DEVICE_DT_GET(DT_NODELABEL(ltdc)));
@@ -79,6 +91,12 @@ static int verify_chunk(const lv_area_t *area, const uint16_t *source)
     return 0;
 }
 
+/**
+ * @brief Finish a pending DMA flush, optionally verify pixels and release LVGL's buffer.
+ * @param[in] display LVGL instance owning the pending source.
+ * @note No return value. Worker-only wait callback; errors are latched in s_error.
+ *       Without a pending flush this is a no-op, allowing unconditional cleanup calls.
+ */
 static void partial_wait(lv_display_t *display)
 {
     if (!s_pending)
@@ -104,6 +122,12 @@ static void partial_wait(lv_display_t *display)
     lv_display_flush_ready(display);
 }
 
+/**
+ * @brief Flush a dirty region synchronously on CPU or start an asynchronous DMA copy.
+ * @param[in] display LVGL instance; area and pixels describe packed RGB565 rows.
+ * @note No return value. Worker callback; successful DMA start retains the source
+ *       until partial_wait(), while CPU copying releases it before return.
+ */
 static void partial_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
     int result = s_error;
@@ -147,6 +171,13 @@ static void partial_flush(lv_display_t *display, const lv_area_t *area, uint8_t 
     lv_display_flush_ready(display);
 }
 
+/**
+ * @brief Compare dirty-region copying while measuring a separate thread's scheduling latency.
+ * @param[in,out] context Worker case context; dma selects IRQ DMA2D or CPU copying.
+ * @return 0 after verification, operator verdict and cleanup, or a negative error.
+ * @note Excludes warm-up from measurement; drains pending DMA and joins the probe
+ *       before deleting display state or reading shared latency counters.
+ */
 static int partial_run(fct_context_t *context, bool dma)
 {
     int result = hal_display_ready();
@@ -309,10 +340,18 @@ static int partial_run(fct_context_t *context, bool dma)
         dma ? "IRQ DMA2D" : "CPU");
     return result;
 }
+/**
+ * @brief Select CPU copying for the worker's partial-refresh comparison.
+ * @param[in,out] context Case context; returns the shared partial-run status.
+ */
 int fct_run_lvgl_partial_cpu(fct_context_t *context)
 {
     return partial_run(context, false);
 }
+/**
+ * @brief Select interrupt-driven DMA2D copying for the partial-refresh comparison.
+ * @param[in,out] context Case context; returns the shared partial-run status.
+ */
 int fct_run_lvgl_partial_dma2d(fct_context_t *context)
 {
     return partial_run(context, true);

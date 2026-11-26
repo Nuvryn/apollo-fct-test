@@ -11,6 +11,12 @@ static osal_sem_t s_ready;
 static bool s_started;
 static bool s_initialized;
 
+/**
+ * @brief Publish lwIP readiness and release the startup thread's semaphore wait.
+ * @param[in] arg Unused tcpip_init callback argument.
+ * @note No return value. Runs in the lwIP core thread, including after startup timeout;
+ *       the semaphore and readiness storage therefore retain static lifetime.
+ */
 static void network_ready(void *arg)
 {
     (void) arg;
@@ -20,6 +26,12 @@ static void network_ready(void *arg)
     (void) osal_sem_post(s_ready);
 }
 
+/**
+ * @brief Reserve one startup attempt, create its semaphore and launch lwIP initialization.
+ * @return 0 when ready, -EALREADY on repeat calls, or a semaphore/wait error.
+ * @note No parameters. Caller waits up to two seconds; timing out does not cancel
+ *       tcpip_init(), so readiness must also be queryable independently of this return.
+ */
 int support_network_init(void)
 {
     int result;
@@ -41,6 +53,10 @@ int support_network_init(void)
     return osal_sem_wait(s_ready, 2000);
 }
 
+/**
+ * @brief Read the readiness flag shared with the lwIP core callback.
+ * @return true after callback completion; no parameters or state changes.
+ */
 bool support_network_is_ready(void)
 {
     uintptr_t key = osal_critical_enter();
@@ -49,6 +65,11 @@ bool support_network_is_ready(void)
     return ready;
 }
 
+/**
+ * @brief Map lwIP status into errno-style results used by FCT.
+ * @param[in] result Stack operation result.
+ * @return 0, -ETIMEDOUT, -ENOMEM or -EIO; no side effects.
+ */
 static int network_result(err_t result)
 {
     if (result == ERR_OK)
@@ -62,6 +83,13 @@ static int network_result(err_t result)
     return result == ERR_MEM ? -ENOMEM : -EIO;
 }
 
+/**
+ * @brief Exercise actual netconn UDP loopback and compare a known payload byte for byte.
+ * @param[in] timeout_ms Bounded receive wait in 1..2000 milliseconds.
+ * @return 0 for an exact match, or a readiness, argument, stack or comparison error.
+ * @note Single caller in thread context. Cleans up temporary buffers and connections;
+ *       never brings up a physical Ethernet interface.
+ */
 int support_network_selftest(uint32_t timeout_ms)
 {
     static const char payload[] = "apollo-lwip-udp-loopback";

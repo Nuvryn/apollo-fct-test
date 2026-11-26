@@ -1,9 +1,15 @@
 /**
  * @file fct.c
- * @brief Single-worker test scheduling, cancellation and results.
- * @details Shell commands publish a case index and copy any parameters into
- *          session storage. The worker owns execution and publishes each case's
- *          result. Cancellation is observed through fct_checkpoint().
+ * @brief Schedule board functional tests, operator confirmation, cancellation and results.
+ * @details main() calls fct_init() to create the worker. The Shell's cmd_run()
+ *          calls fct_start(), then fct_start_request() queues a case index.
+ *          fct_worker() receives the request through fct_process_next(), which
+ *          uses fct_execute() to invoke the selected fct_run_*() and record its result.
+ *          Test execution stays in the FCT worker so the Shell remains available
+ *          for queries, stop requests and operator verdicts through fct_confirm().
+ * @note Tests must check cancellation and deadlines through fct_checkpoint();
+ *       no watchdog thread forcibly terminates them. Mutex-based APIs require
+ *       thread context and must not be called from an ISR.
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -16,12 +22,17 @@
 #include "support/test_fixture.h"
 #include "support/lcd_log.h"
 
+/** Pair public case information with its handler; the index also identifies its result. */
 typedef struct
 {
     fct_case_info_t info;
     int (*run)(fct_context_t *context);
 } fct_case_t;
 
+/* The all request follows registry order but skips interactive cases. The flag
+ * also requires explicit selection for external traffic and write tests; it does
+ * not imply that every flagged case waits for operator confirmation.
+ */
 static const fct_case_t s_cases[] = {
     {{"gpio", "GPIO controller readiness only; no electrical test", false, 1000}, fct_run_gpio},
     {{"i2c", "I2C2 controller readiness only; no device function test", false, 1000}, fct_run_i2c},
@@ -48,43 +59,80 @@ static const fct_case_t s_cases[] = {
     {{"ethernet-tx", "Continuous UDP broadcast to port 5002 every 1s; fct stop", true, 0}, fct_run_ethernet_tx},
 };
 
-static fct_eeprom_read_t s_eeprom_read;
-static osal_mutex_t s_lock;
-static osal_mq_t s_requests;
-static bool s_initialized;
-static fct_can_request_t s_can_request;
-static bool s_busy;
-static bool s_cancel;
-static bool s_waiting;
-static int s_confirmation;
-static fct_result_t s_results[sizeof(s_cases) / sizeof(s_cases[0])];
-static void (*s_output)(const char *text);
+static fct_eeprom_read_t s_eeprom_read; /* EEPROM parameters copied for the current session. */
+static osal_mutex_t s_lock;             /* Protect session state and results shared with the Shell. */
+static osal_mq_t s_requests;            /* One int slot: nonnegative case index, or -1 for all. */
+static bool s_initialized;             /* Control requests are accepted only after initialization. */
+static fct_can_request_t s_can_request; /* CAN parameters copied for the current session. */
+static bool s_busy;                    /* Set on admission; cleared after the whole session finishes. */
+static bool s_cancel;                  /* Cooperative stop flag checked by the worker. */
+static bool s_waiting;                 /* Accept a verdict only while a case awaits confirmation. */
+static int s_confirmation;             /* 0=pending, 1=operator pass, -1=operator fail. */
+static fct_result_t s_results[sizeof(s_cases) / sizeof(s_cases[0])]; /* Volatile RAM results. */
+static void (*s_output)(const char *text); /* Optional log callback configured during initialization. */
 
+/**
+ * @brief Acquire the state mutex shared by control APIs and the worker.
+ * @note No parameters or return value. Requires an initialized s_lock and thread
+ *       context. Hold it only for state access or nonblocking queue operations,
+ *       never across test execution or log output.
+ */
 static void fct_lock(void)
 {
     (void) osal_mutex_lock(s_lock, OSAL_WAIT_FOREVER);
 }
+/**
+ * @brief Release the state mutex so other threads can access session data.
+ * @note No parameters or return value. The calling thread must own the mutex
+ *       previously acquired through fct_lock().
+ */
 static void fct_unlock(void)
 {
     (void) osal_mutex_unlock(s_lock);
 }
 
+/**
+ * @brief Get the case count for Shell listings, result queries and dispatch loops.
+ * @return Number of entries in s_cases.
+ * @note No parameters or side effects. Reads constant data and is valid before initialization.
+ */
 size_t fct_count(void)
 {
     return sizeof(s_cases) / sizeof(s_cases[0]);
 }
 
+/**
+ * @brief Look up a case's name, description, interactive flag and timeout.
+ * @param[in] index Registry index in the range 0 to fct_count()-1.
+ * @return Pointer to constant registry data, or NULL if the index is out of range.
+ * @note Requires no initialization or locking. The returned object has static
+ *       lifetime and must not be modified or freed.
+ */
 const fct_case_info_t *fct_info(size_t index)
 {
     return index < fct_count() ? &s_cases[index].info : NULL;
 }
 
+/**
+ * @brief Convert a result state to the name printed in Shell logs.
+ * @param[in] state State to convert.
+ * @return Static read-only string, or "INVALID" for an unknown state value.
+ * @note No side effects. Valid before initialization; the string must not be freed.
+ */
 const char *fct_state_name(fct_state_t state)
 {
     static const char *const names[] = {"NOT_RUN", "RUNNING", "PASS", "FAIL", "SKIP", "CANCELLED"};
     return (unsigned int) state < sizeof(names) / sizeof(names[0]) ? names[state] : "INVALID";
 }
 
+/**
+ * @brief Format a test log message and pass it to the configured output callback.
+ * @param[in] format printf-style format string matching the variadic arguments.
+ * @note No return value. Truncates text beyond 191 bytes and emits nothing without
+ *       a callback. The callback runs synchronously and must consume or copy the
+ *       stack-backed text before returning. Call outside the state mutex, from
+ *       thread context supported by the callback, never from an ISR.
+ */
 void fct_output(const char *format, ...)
 {
     char text[192];
@@ -98,6 +146,14 @@ void fct_output(const char *format, ...)
     }
 }
 
+/**
+ * @brief Copy a case result for Shell queries without exposing shared storage.
+ * @param[in] index Case index.
+ * @param[out] out Caller-owned result containing state, elapsed time and reason.
+ * @return 0 on success; -EINVAL if uninitialized, out of range or out is NULL.
+ * @note Reads under the mutex in thread context without changing case state.
+ *       Queries are also allowed while tests are running.
+ */
 int fct_result(size_t index, fct_result_t *out)
 {
     if (!s_initialized || index >= fct_count() || out == NULL)
@@ -110,6 +166,12 @@ int fct_result(size_t index, fct_result_t *out)
     return 0;
 }
 
+/**
+ * @brief Check for a queued, running or cleaning-up session, or an active I2C probe.
+ * @return true while busy; false if idle or not yet initialized.
+ * @note No parameters. Reads a snapshot in thread context; state can change after
+ *       return. Admission still requires the locked check in fct_start_request().
+ */
 bool fct_busy(void)
 {
     bool busy;
@@ -123,6 +185,14 @@ bool fct_busy(void)
     return busy;
 }
 
+/**
+ * @brief Let a test check a stop request and its overall elapsed-time limit.
+ * @param[in] context Non-NULL active case context with start time and timeout.
+ * @return 0 to continue, -ECANCELED if stopped, or -ETIMEDOUT if expired.
+ * @note Requires thread context. Cancellation takes precedence over timeout;
+ *       timeout_ms=0 disables the time limit. The caller must still release its
+ *       resources on error; this function neither aborts threads nor stops devices.
+ */
 int fct_checkpoint(const fct_context_t *context)
 {
     bool cancel;
@@ -139,6 +209,15 @@ int fct_checkpoint(const fct_context_t *context)
                : 0;
 }
 
+/**
+ * @brief Replace a long test sleep with periodic cancellation and deadline checks.
+ * @param[in] context Non-NULL active case context.
+ * @param[in] delay_ms Requested delay in milliseconds.
+ * @return 0 after the delay, or the cancellation/timeout error from fct_checkpoint().
+ * @note Sleeps in 10ms intervals in thread context, so the actual delay may exceed
+ *       the request. Checks state even for delay_ms=0; unsuitable for precise
+ *       hardware timing or ISR use.
+ */
 int fct_sleep(const fct_context_t *context, uint32_t delay_ms)
 {
     uint32_t start_ms = osal_get_tick_ms();
@@ -158,6 +237,14 @@ int fct_sleep(const fct_context_t *context, uint32_t delay_ms)
     } while (true);
 }
 
+/**
+ * @brief Wait for the operator to enter fct confirm pass or fail for an interactive case.
+ * @param[in] context Non-NULL active case context.
+ * @return 0 for operator pass, -EIO for operator fail, or a cancellation/timeout error.
+ * @note Polls with sleeps in the FCT worker. Clears old confirmation on entry and
+ *       closes verdict acceptance on exit. The separate Shell thread calls
+ *       fct_confirm(), so command processing remains available during the wait.
+ */
 int fct_wait_confirmation(const fct_context_t *context)
 {
     int result;
@@ -185,6 +272,14 @@ int fct_wait_confirmation(const fct_context_t *context)
     return result != 0 ? result : (confirmation > 0 ? 0 : -EIO);
 }
 
+/**
+ * @brief Accept a Shell operator verdict for the case currently awaiting confirmation.
+ * @param[in] passed true for operator pass, false for operator fail.
+ * @return 0 if accepted, -EAGAIN before initialization, or -EINVAL if not waiting,
+ *         already confirmed or cancelled.
+ * @note Updates confirmation state in thread context. The worker publishes the
+ *       final result; this function does not write the result table directly.
+ */
 int fct_confirm(bool passed)
 {
     int result = 0;
@@ -205,6 +300,13 @@ int fct_confirm(bool passed)
     return result;
 }
 
+/**
+ * @brief Handle a Shell stop request by setting the session's cooperative cancel flag.
+ * @return 0 if flagged, -EAGAIN before initialization, or -EALREADY if idle.
+ * @note No parameters; thread context only. Success does not mean the test has
+ *       exited or completed cleanup. Tests react at checkpoints, and s_busy is
+ *       cleared only when session processing finishes.
+ */
 int fct_stop(void)
 {
     int result = 0;
@@ -225,9 +327,21 @@ int fct_stop(void)
     return result;
 }
 
+/**
+ * @brief Admit a session for the ordinary, CAN and EEPROM submission APIs.
+ * @param[in] id Case name or "all", represented by -1 in the queue.
+ * @param[in] request Required CAN parameters for can-tx/can-rx; otherwise optional.
+ * @param[in] eeprom Required read parameters for eeprom-read; otherwise optional.
+ * @return 0 if queued, -EINVAL if incomplete or uninitialized, -ENOENT for an
+ *         unknown case, -EBUSY for an existing session, or a nonblocking queue error.
+ * @note Runs in the submitting thread without executing tests. Outer APIs validate
+ *       parameter values; this function copies them, resets selected results and
+ *       reserves the session. The queue holds only an index, while s_busy keeps
+ *       parameter copies stable until the worker finishes.
+ */
 static int fct_start_request(const char *id, const fct_can_request_t *request, const fct_eeprom_read_t *eeprom)
 {
-    /* A negative index identifies the batch request in the single-slot queue. */
+    /* Default to all (-1); a named case replaces this with its nonnegative index. */
     int selected = -1;
     int result;
     if (!s_initialized || id == NULL)
@@ -263,8 +377,8 @@ static int fct_start_request(const char *id, const fct_can_request_t *request, c
         fct_unlock();
         return -EBUSY;
     }
-    /* Reserve the session before copying command parameters so they remain
-     * stable while the worker handles the request.
+    /* Reserve the session before copying parameters so another command cannot
+     * overwrite request data that the worker has not consumed yet.
      */
     s_busy = true;
     s_cancel = false;
@@ -277,7 +391,7 @@ static int fct_start_request(const char *id, const fct_can_request_t *request, c
     {
         s_eeprom_read = *eeprom;
     }
-    /* Reset only the selected session's results before publishing it. */
+    /* Reset selected results only; a named run preserves others, while all resets the table. */
     for (size_t idx = 0; idx < fct_count(); idx++)
     {
         if (selected < 0 || selected == (int) idx)
@@ -294,10 +408,25 @@ static int fct_start_request(const char *id, const fct_can_request_t *request, c
     return result;
 }
 
+/**
+ * @brief Handle fct run <id|all> for cases that need no extra structured parameters.
+ * @param[in] id Case name or "all".
+ * @return 0 if queued, or a negative admission error from fct_start_request().
+ * @note Thread context only. Success means admission, not a passing test; query
+ *       fct_result() for the outcome. External CAN and parameterized EEPROM reads
+ *       require their dedicated submission APIs.
+ */
 int fct_start(const char *id)
 {
     return fct_start_request(id, NULL, NULL);
 }
+/**
+ * @brief Validate a parsed CAN request and select can-tx or can-rx from its operation.
+ * @param[in] request Non-NULL request with operation, bitrate, frame and wait time.
+ * @return 0 if queued, -EINVAL for invalid parameters, or another admission error.
+ * @note Thread context only. Copies accepted parameters by value; the caller need
+ *       not retain the request after return. Does not configure or operate CAN hardware.
+ */
 int fct_start_can(const fct_can_request_t *request)
 {
     int result = fct_can_validate(request);
@@ -308,6 +437,12 @@ int fct_start_can(const fct_can_request_t *request)
     return fct_start_request(request->operation == FCT_CAN_TX ? "can-tx" : "can-rx", request, NULL);
 }
 
+/**
+ * @brief Validate an AT24C02 read range and submit eeprom-read to the worker.
+ * @param[in] request Offset and nonzero length defining a range within 256 bytes.
+ * @return 0 if queued, -EINVAL for a NULL request or invalid range, or an admission error.
+ * @note Thread context only. Copies accepted parameters; the worker performs the I2C read.
+ */
 int fct_start_eeprom_read(const fct_eeprom_read_t *request)
 {
     if (request == NULL || request->offset >= 256U || request->length == 0U || request->length > 256U - request->offset)
@@ -317,6 +452,15 @@ int fct_start_eeprom_read(const fct_eeprom_read_t *request)
     return fct_start_request("eeprom-read", NULL, request);
 }
 
+/**
+ * @brief Prepare a case context, manage display logging and publish the final result.
+ * @param[in] index Validated registry index.
+ * @param[in] batch true for all requests, which skip interactive cases.
+ * @note No return value; called only by the single FCT worker. Maps handler results
+ *       to s_results: 0 to PASS, -ECANCELED to CANCELLED, other errors including
+ *       timeout to FAIL, and batch interactive cases to SKIP. Runs handlers without
+ *       the state mutex so the Shell can query results or request cancellation.
+ */
 static void fct_execute(size_t index, bool batch)
 {
     fct_context_t context = {.started_ms = osal_get_tick_ms(),
@@ -328,8 +472,8 @@ static void fct_execute(size_t index, bool batch)
     context.can_request = s_can_request;
     context.eeprom_read = s_eeprom_read;
     fct_unlock();
-    /* Suspend the LCD log while a display test owns the framebuffer so worker
-     * output cannot overwrite the pattern under test.
+    /* Suspend LCD log mirroring while a display test owns the framebuffer,
+     * preventing log output from overwriting the pattern under observation.
      */
     bool owns_display = strcmp(s_cases[index].info.id, "touch") == 0 ||
                         strncmp(s_cases[index].info.id, "lvgl-", 5) == 0 ||
@@ -385,6 +529,13 @@ static void fct_execute(size_t index, bool batch)
     }
 }
 
+/**
+ * @brief Receive one queued request and process its session; also used by host tests.
+ * @param[in] timeout_ms Queue wait limit in milliseconds, or OSAL_WAIT_FOREVER.
+ * @return 0 after dispatch completes even if a case fails, or a queue receive error.
+ * @note Single consumer only. Executes one case or the all traversal, then releases
+ *       the busy state. timeout_ms limits queue waiting, not session execution time.
+ */
 int fct_process_next(uint32_t timeout_ms)
 {
     int selected;
@@ -407,6 +558,12 @@ int fct_process_next(uint32_t timeout_ms)
     return 0;
 }
 
+/**
+ * @brief Run the FCT worker loop, receiving and executing sessions serially.
+ * @param[in] arg Unused OSAL thread entry argument.
+ * @note No return value; normally never exits. Blocks on the queue when idle.
+ *       The Shell submits and controls requests; this thread runs tests and cleanup.
+ */
 static void fct_worker(void *arg)
 {
     (void) arg;
@@ -416,6 +573,14 @@ static void fct_worker(void *arg)
     }
 }
 
+/**
+ * @brief Create the state mutex, one-slot queue and FCT worker during main() startup.
+ * @param[in] output Optional log callback; text is valid only during the callback.
+ * @return 0 on success, -EALREADY if initialized, or an OSAL creation error.
+ * @note Call from a single startup thread. Releases synchronization resources
+ *       created by a failed attempt. Accepts commands after success but starts no
+ *       tests automatically. The callback must consume text synchronously in thread context.
+ */
 int fct_init(void (*output)(const char *text))
 {
     const osal_task_attr_t task = {.name = "fct", .entry = fct_worker, .stack_size = 4096, .prio = 16};
@@ -447,6 +612,14 @@ int fct_init(void (*output)(const char *text))
     return 0;
 }
 
+/**
+ * @brief Probe one 7-bit address synchronously for the fct i2c probe command.
+ * @param[in] address Nonreserved address in the range 0x08..0x77.
+ * @return 0 for ACK, -EINVAL if uninitialized or invalid, -EBUSY during a session,
+ *         -ENODEV without a bus, or an I2C transfer error.
+ * @note Executes in the caller's thread without queueing. Reserves s_busy to
+ *       exclude test sessions. An ACK proves address response, not device functionality.
+ */
 int fct_i2c_probe(uint16_t address)
 {
     int result;
@@ -456,7 +629,7 @@ int fct_i2c_probe(uint16_t address)
     {
         return -EINVAL;
     }
-    /* Serialize manual diagnostics with complete test sessions. */
+    /* Keep the busy reservation throughout the probe without holding the mutex across I2C. */
     fct_lock();
     if (s_busy)
     {

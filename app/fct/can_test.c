@@ -23,9 +23,18 @@ typedef struct
     uint8_t expected_flags;
     hal_can_msg_t received;
 } fct_can_events_t;
+/* Callbacks may outlive a wait operation, so event storage must not live on its stack.
+ * Both callbacks and worker snapshots access this object under OSAL critical sections.
+ */
 static fct_can_events_t s_events;
 static uint32_t s_nonce;
 
+/**
+ * @brief Validate external-test bounds, frame format and operation before queue admission.
+ * @param[in] request Complete request, or NULL to reject.
+ * @return 0 for a valid classic data-frame request, otherwise -EINVAL.
+ * @note Pure validation: does not prove that a bitrate is realizable by the controller.
+ */
 int fct_can_validate(const fct_can_request_t *request)
 {
     if (request == NULL || (request->operation != FCT_CAN_TX && request->operation != FCT_CAN_RX) ||
@@ -39,6 +48,11 @@ int fct_can_validate(const fct_can_request_t *request)
     return 0;
 }
 
+/**
+ * @brief Arm event capture for a new operation and clear previous TX/RX completion.
+ * @param[in] expected Non-NULL frame supplying the accepted ID and exact flags.
+ * @note No return value. Worker-only setup; the critical section excludes ISR updates.
+ */
 static void can_events_reset(const hal_can_msg_t *expected)
 {
     uintptr_t key = osal_critical_enter();
@@ -47,6 +61,12 @@ static void can_events_reset(const hal_can_msg_t *expected)
         .expected_flags = expected->flags};
     osal_critical_exit(key);
 }
+/**
+ * @brief Copy only the first matching data frame into static event storage.
+ * @param[in] argument Unused callback cookie; message is valid only during the callback.
+ * @note No return value. ISR-safe: no logging or waits. Exact flags reject RTR and
+ *       the other ID format; loopback payload validation is deferred to the worker.
+ */
 static void can_received(void *argument, const hal_can_msg_t *message)
 {
     (void) argument;
@@ -59,6 +79,12 @@ static void can_received(void *argument, const hal_can_msg_t *message)
     }
     osal_critical_exit(key);
 }
+/**
+ * @brief Record actual TX completion, independently of successful queue admission.
+ * @param[in] argument Unused cookie; status is zero on completion or a negative error.
+ * @note No return value. May run in ISR or stopping-thread context; ignores events
+ *       after cleanup disarms capture and performs no blocking operations.
+ */
 static void can_completed(void *argument, int status)
 {
     (void) argument;
@@ -173,6 +199,13 @@ static int can_close(hal_can_bus_t bus, int filter, int result)
     return result;
 }
 
+/**
+ * @brief Acquire the fixture controller and configure it while stopped.
+ * @param[out] bus Controller handle for subsequent use and cleanup, possibly NULL.
+ * @param[in] bitrate Requested bit rate; mode selects normal or internal loopback.
+ * @return 0 when configured, -ENODEV without a controller, or a stop/configuration error.
+ * @note Worker only. Does not start the controller; callers install filters first.
+ */
 static int can_open(hal_can_bus_t *bus, uint32_t bitrate, hal_can_mode_t mode)
 {
     *bus = hal_can_get_bus(support_test_can_name());
@@ -188,6 +221,12 @@ static int can_open(hal_can_bus_t *bus, uint32_t bitrate, hal_can_mode_t mode)
     return result;
 }
 
+/**
+ * @brief Verify fresh standard and extended 8-byte frames through 500k internal loopback.
+ * @param[in,out] context Worker case context used for waits and the success explanation.
+ * @return 0 after TX, full RX payload and cleanup checks, or a negative test error.
+ * @note Uses no physical peer; success excludes board pins, transceiver and cabling.
+ */
 int fct_run_can_loopback(fct_context_t *context)
 {
     hal_can_bus_t bus = NULL;
@@ -237,6 +276,12 @@ int fct_run_can_loopback(fct_context_t *context)
     return result;
 }
 
+/**
+ * @brief Send the explicit request in normal mode and wait for actual TX completion.
+ * @param[in,out] context Worker context containing validated CAN parameters.
+ * @return 0 after acknowledged TX and healthy cleanup, or a negative error.
+ * @note Requires an external ACK-capable peer; does not verify that peer's application payload.
+ */
 int fct_run_can_tx(fct_context_t *context)
 {
     hal_can_bus_t bus = NULL;
@@ -265,6 +310,12 @@ int fct_run_can_tx(fct_context_t *context)
     return result;
 }
 
+/**
+ * @brief Receive and print one data frame matching the requested ID and frame format.
+ * @param[in,out] context Worker context containing validated CAN parameters.
+ * @return 0 after matching reception and cleanup, or a negative error.
+ * @note Normal mode participates in ACK; this is not passive bus monitoring.
+ */
 int fct_run_can_rx(fct_context_t *context)
 {
     hal_can_bus_t bus = NULL;

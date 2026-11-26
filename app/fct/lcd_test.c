@@ -7,6 +7,12 @@
 static uint16_t s_row[HAL_DISPLAY_WIDTH];
 static const uint16_t s_colors[] = {0xf800, 0x07e0, 0x001f, 0xffff, 0x0000};
 
+/**
+ * @brief Draw one solid color, color-bar or grid pattern using a reusable RGB565 row.
+ * @param[in] context Worker checkpoint context; pattern selects colors 0..4, bars 5 or grid 6.
+ * @param[in] accelerated Select DMA2D fill/copy instead of CPU row writes.
+ * @return 0 or the first checkpoint/display error; overwrites the framebuffer.
+ */
 static int fct_lcd_pattern(fct_context_t *context, unsigned int pattern, bool accelerated)
 {
     if (accelerated && pattern < 5U)
@@ -47,6 +53,12 @@ static int fct_lcd_pattern(fct_context_t *context, unsigned int pattern, bool ac
     return 0;
 }
 
+/**
+ * @brief Share the seven-pattern sequence and operator verdict between LCD test variants.
+ * @param[in,out] context Worker case context; accelerated selects the DMA2D path.
+ * @return 0 after confirmation and backlight cleanup, or a negative error.
+ * @note Draws the first pattern before enabling the backlight and blanks on exit.
+ */
 static int fct_lcd_run(fct_context_t *context, bool accelerated)
 {
     static const char *const names[] = {"red", "green", "blue", "white", "black", "color bars", "grid"};
@@ -87,10 +99,20 @@ static int fct_lcd_run(fct_context_t *context, bool accelerated)
     return result;
 }
 
+/**
+ * @brief Run the operator-confirmed LCD sequence with CPU writes.
+ * @param[in,out] context Worker case context for checkpoints and result text.
+ * @return Status from the shared sequence; uses the display exclusively.
+ */
 int fct_run_lcd(fct_context_t *context)
 {
     return fct_lcd_run(context, false);
 }
+/**
+ * @brief Run the same visual sequence with DMA2D fill and row copies.
+ * @param[in,out] context Worker case context for checkpoints and result text.
+ * @return Status from the shared sequence; operator confirmation is still required.
+ */
 int fct_run_lcd_dma2d(fct_context_t *context)
 {
     return fct_lcd_run(context, true);

@@ -18,19 +18,37 @@ typedef struct
     atomic_t claimed;
     osal_task_attr_t attr;
 } osal_zephyr_task_t;
+/* Thread metadata and stacks have static lifetime. Claimed slots are not recycled
+ * on return or abort, so callers must account for the four-slot lifetime limit.
+ */
 static osal_zephyr_task_t s_workers[OSAL_WORKER_COUNT];
 BUILD_ASSERT(!IS_ENABLED(CONFIG_SMP), "OSAL IRQ protection requires a single-core target");
 
+/**
+ * @brief Convert OSAL milliseconds and its forever sentinel to Zephyr timeout values.
+ * @param[in] timeout_ms Zero requests a nonblocking operation.
+ * @return Native timeout; no state changes.
+ */
 static k_timeout_t osal_timeout(uint32_t timeout_ms)
 {
     return timeout_ms == OSAL_WAIT_FOREVER ? K_FOREVER : K_MSEC(timeout_ms);
 }
 
+/**
+ * @brief Normalize native wait-exhaustion codes to the OSAL timeout convention.
+ * @param[in] result Zephyr operation status.
+ * @return -ETIMEDOUT for -EAGAIN/-EBUSY, otherwise the original status.
+ */
 static int osal_wait_result(int result)
 {
     return (result == -EAGAIN || result == -EBUSY) ? -ETIMEDOUT : result;
 }
 
+/**
+ * @brief Adapt Zephyr's three-argument thread entry to the copied OSAL task entry.
+ * @param[in] arg Reserved worker slot; unused1 and unused2 are ignored.
+ * @note No return value. Executes in the new thread; returning does not free its slot.
+ */
 static void osal_worker_entry(void *arg, void *unused1, void *unused2)
 {
     osal_zephyr_task_t *worker = arg;
@@ -39,12 +57,25 @@ static void osal_worker_entry(void *arg, void *unused1, void *unused2)
     worker->attr.entry(worker->attr.arg);
 }
 
+/**
+ * @brief Start a task when the caller does not need its handle, as used by fct_init().
+ * @param[in] attr Task attributes copied by osal_task_start().
+ * @return Creation status; thread context only, with the same fixed-pool limits as start.
+ */
 int osal_task_create(const osal_task_attr_t *attr)
 {
     osal_task_t task;
     return osal_task_start(&task, attr);
 }
 
+/**
+ * @brief Reserve a static worker slot, copy attributes and start its Zephyr thread.
+ * @param[out] task Native thread handle, cleared before validation.
+ * @param[in] attr Entry, argument, stack request and OSAL priority in 0..31.
+ * @return 0 on success, -EINVAL for invalid attributes, or -ENOMEM if all slots are claimed.
+ * @note Thread context only. attr may be temporary, but referenced argument/name
+ *       storage must remain valid as needed. Each slot has a fixed 4096-byte stack.
+ */
 int osal_task_start(osal_task_t *task, const osal_task_attr_t *attr)
 {
     if (task == NULL)
@@ -65,6 +96,9 @@ int osal_task_start(osal_task_t *task, const osal_task_attr_t *attr)
             continue;
         }
         worker->attr = *attr;
+        /* OSAL larger numbers mean higher priority; Zephyr uses smaller numbers.
+         * Create suspended so the handle and name are published before execution.
+         */
         k_thread_create(&worker->native, s_worker_stacks[idx],
             K_THREAD_STACK_SIZEOF(s_worker_stacks[idx]), osal_worker_entry,
             worker, NULL, NULL, 31 - (int) attr->prio, 0, K_FOREVER);
@@ -83,15 +117,31 @@ osal_task_t osal_task_current(void)
 {
     return k_current_get();
 }
+/**
+ * @brief Mask local interrupts for short worker/ISR shared-state updates.
+ * @return Previous interrupt state, to be passed to osal_critical_exit().
+ * @note No parameters. Single-core protection only; never block while held.
+ */
 uintptr_t osal_critical_enter(void)
 {
     return irq_lock();
 }
+/**
+ * @brief Restore the interrupt state saved by the matching critical-section entry.
+ * @param[in] key Saved state; nested sections must exit in reverse order.
+ * @note No return value; unlike a mutex, this does not schedule a waiter explicitly.
+ */
 void osal_critical_exit(uintptr_t key)
 {
     irq_unlock((unsigned int) key);
 }
 
+/**
+ * @brief Abort a task belonging to this backend's fixed pool.
+ * @param[in] task Native handle; unknown or unclaimed handles are ignored.
+ * @note No return value. Does not release the slot or clean up task-owned resources;
+ *       prefer cooperative completion when hardware or synchronization objects are owned.
+ */
 void osal_task_delete(osal_task_t task)
 {
     for (size_t idx = 0; idx < OSAL_WORKER_COUNT; idx++)

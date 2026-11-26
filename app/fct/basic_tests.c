@@ -9,12 +9,24 @@
 #include "support/network_stack.h"
 #include "support/tls_stack.h"
 
+/**
+ * @brief Translate logical LED on/off into the fixture's raw GPIO polarity.
+ * @param[in] pin Fixture wiring; on selects the desired logical LED state.
+ * @return 0 on success, -ENODEV without a port, or a GPIO write error.
+ * @note Worker only; the output pin must already be configured.
+ */
 static int fct_led_level(const support_test_pin_t *pin, bool on)
 {
     hal_gpio_port_t port = hal_gpio_get_port(pin->port_name);
     return port == NULL ? -ENODEV : hal_gpio_write(port, pin->pin, on != pin->active_low);
 }
 
+/**
+ * @brief Flash each fixture LED three times and ask the operator to confirm visibility.
+ * @param[in,out] context Worker case context for cancellation and result text.
+ * @return 0 after confirmation, or an initialization, wait, verdict or cleanup error.
+ * @note Turns off every configured LED on exit, including failure and cancellation.
+ */
 int fct_run_led(fct_context_t *context)
 {
     size_t count;
@@ -76,6 +88,13 @@ int fct_run_led(fct_context_t *context)
     return result;
 }
 
+/**
+ * @brief Debounce a key transition by requiring four consecutive matching samples.
+ * @param[in] context Deadline/cancel context; port and pin identify the input.
+ * @param[in] wanted Raw level to observe, sampled at 10ms intervals.
+ * @return 0 after a stable transition, or a read, cancellation or deadline error.
+ * @note Blocks only the worker and relies on the case deadline to bound the wait.
+ */
 static int fct_wait_level(const fct_context_t *context, hal_gpio_port_t port,
     uint8_t pin, int wanted)
 {
@@ -98,6 +117,13 @@ static int fct_wait_level(const fct_context_t *context, hal_gpio_port_t port,
     return 0;
 }
 
+/**
+ * @brief Learn released raw levels, then require a press/release cycle on all four keys.
+ * @param[in,out] context Worker case context for deadline checks and result text.
+ * @return 0 after all cycles, or a fixture, GPIO, unstable-baseline or wait error.
+ * @note The operator must release every key before baseline sampling; polarity
+ *       is learned from the board rather than assumed from a key name.
+ */
 int fct_run_keys(fct_context_t *context)
 {
     size_t count;
@@ -166,6 +192,11 @@ int fct_run_keys(fct_context_t *context)
     return 0;
 }
 
+/**
+ * @brief Check that GPIO controllers referenced by the LED/key fixture are available.
+ * @param[out] context Worker case context receiving the success explanation.
+ * @return 0 if every controller resolves, or -ENODEV; does not drive or sample pins.
+ */
 int fct_run_gpio(fct_context_t *context)
 {
     size_t count;
@@ -189,6 +220,11 @@ int fct_run_gpio(fct_context_t *context)
     return 0;
 }
 
+/**
+ * @brief Check I2C2 controller readiness without communicating with attached devices.
+ * @param[out] context Worker case context receiving the limited success claim.
+ * @return 0 for an available bus, or -ENODEV; no address scan or data write is performed.
+ */
 int fct_run_i2c(fct_context_t *context)
 {
     if (hal_i2c_get_bus(support_test_i2c_name()) == NULL)
@@ -199,6 +235,12 @@ int fct_run_i2c(fct_context_t *context)
     return 0;
 }
 
+/**
+ * @brief Exercise real lwIP UDP/IPv4 software loopback with a one-second wait limit.
+ * @param[in,out] context Worker case context for a checkpoint and result text.
+ * @return 0 for matching loopback data, or a checkpoint/stack error.
+ * @note This test does not exercise the Ethernet MAC, PHY or cable.
+ */
 int fct_run_lwip(fct_context_t *context)
 {
     int result = fct_checkpoint(context);
@@ -211,6 +253,12 @@ int fct_run_lwip(fct_context_t *context)
     return result;
 }
 
+/**
+ * @brief Check Mbed TLS hashing, PSA RNG and client setup without opening a connection.
+ * @param[in,out] context Worker case context for a checkpoint and result text.
+ * @return 0 on self-test success, or a checkpoint/TLS backend error.
+ * @note No TLS handshake or remote certificate verification is performed.
+ */
 int fct_run_tls(fct_context_t *context)
 {
     int result = fct_checkpoint(context);

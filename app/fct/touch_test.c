@@ -10,6 +10,9 @@
 #include "hal/hal_touch.h"
 #include "support/lvgl_accel.h"
 
+/* LVGL callbacks and the loop share this state on the single FCT worker.
+ * The draw buffer stays in SDRAM to avoid consuming the worker's stack.
+ */
 static uint16_t s_buffer[HAL_DISPLAY_WIDTH * 40] __attribute__((section("SDRAM1"), aligned(32)));
 static const uint16_t s_targets[5][2] = {{70, 70}, {954, 70}, {954, 530}, {70, 530}, {512, 300}};
 static lv_obj_t *s_target, *s_status;
@@ -18,6 +21,12 @@ static bool s_armed, s_pressed;
 static int s_error;
 static hal_touch_sample_t s_last;
 
+/**
+ * @brief Copy an LVGL dirty rectangle to the display and release its draw buffer.
+ * @param[in] display LVGL instance; area and pixels describe a packed RGB565 rectangle.
+ * @note No return value. Runs synchronously on the worker, records the first error
+ *       in s_error, and still signals flush completion so LVGL cannot wait forever.
+ */
 static void touch_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
     struct display_buffer_descriptor desc = {
@@ -31,6 +40,13 @@ static void touch_flush(lv_display_t *display, const lv_area_t *area, uint8_t *p
     lv_display_flush_ready(display);
 }
 
+/**
+ * @brief Adapt HAL samples into LVGL pointer events and update the coordinate label.
+ * @param[in] indev Unused LVGL device; data receives the current pointer state.
+ * @note No return value. Worker callback; waits for an initial release before
+ *       accepting presses, preventing a finger held during startup from counting.
+ *       Read errors are latched in s_error and reported as released input.
+ */
 static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void) indev;
@@ -76,6 +92,12 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     s_last = sample;
 }
 
+/**
+ * @brief Advance the five-position sequence after LVGL recognizes a target click.
+ * @param[in] event Unused click event.
+ * @note No return value. Worker callback; progress uses LVGL hit testing and
+ *       release semantics rather than accepting any raw touch coordinate.
+ */
 static void target_clicked(lv_event_t *event)
 {
     (void) event;
@@ -91,6 +113,13 @@ static void target_clicked(lv_event_t *event)
     }
 }
 
+/**
+ * @brief Identify the touch controller, require five target clicks and confirm alignment.
+ * @param[in,out] context Worker case context for deadlines and result text.
+ * @return 0 after clicks, operator confirmation and cleanup, or a negative error.
+ * @note Owns the LVGL display/input during the case. Deletes input before display
+ *       objects so callbacks cannot access freed labels or targets; blanks on exit.
+ */
 int fct_run_touch(fct_context_t *context)
 {
     hal_touch_info_t info;

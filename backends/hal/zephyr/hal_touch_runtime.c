@@ -15,26 +15,44 @@ static hal_touch_info_t s_info;
 static hal_touch_sample_t s_last;
 static bool s_ready, s_gt;
 
+/**
+ * @brief Read the selected controller using its FT 8-bit or GT 16-bit register address.
+ * @param[in] reg Register index; data receives count bytes synchronously.
+ * @return Native I2C status; uses s_info.address and s_gt set during identification.
+ */
 static int touch_read_reg(uint16_t reg, uint8_t *data, size_t count)
 {
     uint8_t address[2] = {(uint8_t) (reg >> 8), (uint8_t) reg};
     return i2c_write_read(s_bus, s_info.address, s_gt ? address : address + 1,
         s_gt ? 2 : 1, data, count);
 }
+/**
+ * @brief Write one mode/status byte using the selected controller's address width.
+ * @param[in] reg Register index; value is the byte to write.
+ * @return Native I2C status; synchronous and restricted to the owning worker.
+ */
 static int touch_write_reg(uint16_t reg, uint8_t value)
 {
     uint8_t data[3] = {(uint8_t) (reg >> 8), (uint8_t) reg, value};
     return i2c_write(s_bus, s_gt ? data : data + 1, s_gt ? 3 : 2, s_info.address);
 }
 
+/**
+ * @brief Reject absent or implausible coordinate ranges before scaling touch positions.
+ * @param[in] width Raw X span; height is the raw Y span.
+ * @return true if both spans are 2..4096; no state changes.
+ */
 static bool touch_range_valid(uint16_t width, uint16_t height)
 {
     return width >= 2U && height >= 2U && width <= 4096U && height <= 4096U;
 }
 
-/* Goodix programming guide: 0x8144 FW, 0x8146 current X/Y output resolution.
- * 0x8048 is writable configuration, not necessarily the current output range.
- * Read both; do not enter raw-data/test mode or upload configuration to recover.
+/**
+ * @brief Select the Goodix live output range, falling back to valid stored configuration.
+ * @return 0 after selecting a range, an I2C error if both reads fail, or -ENOTSUP.
+ * @note No parameters. Updates s_info in worker context without programming ranges.
+ *       Goodix registers 0x8144/0x8146 expose firmware/current resolution; 0x8048
+ *       contains writable configuration and can differ from the active range.
  */
 static int touch_gt_range(void)
 {
@@ -75,6 +93,13 @@ static int touch_gt_range(void)
     return runtime_error != 0 && s_info.config_error != 0 ? runtime_error : -ENOTSUP;
 }
 
+/**
+ * @brief Reset the panel connector and identify an FT52xx or supported Goodix controller.
+ * @param[out] info Identity/range diagnostics, including partial information on failure.
+ * @return 0 if ready, or a GPIO, bus, identity or range error.
+ * @note Single worker owner only. Resets cached samples and uses the independent
+ *       GPIO-I2C bus; probing does not upload a new Goodix configuration.
+ */
 int hal_touch_init(hal_touch_info_t *info)
 {
     if (info == NULL) { return -EINVAL; }
@@ -137,6 +162,13 @@ int hal_touch_init(hal_touch_info_t *info)
     return s_ready ? 0 : -ENODEV;
 }
 
+/**
+ * @brief Poll one controller report and scale its first contact into panel coordinates.
+ * @param[out] sample Pointer state and contact count, valid on success.
+ * @return 0 or a readiness, I2C, protocol or coordinate-range error.
+ * @note Single worker owner only. A GT report not marked ready returns the cached
+ *       sample; consumed GT reports are acknowledged by clearing their status byte.
+ */
 int hal_touch_read(hal_touch_sample_t *sample)
 {
     if (sample == NULL) { return -EINVAL; }

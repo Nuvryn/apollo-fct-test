@@ -7,11 +7,23 @@
 static uint16_t s_readback[HAL_DISPLAY_WIDTH];
 static uint16_t s_source[HAL_DISPLAY_WIDTH];
 
+/**
+ * @brief Produce a position-dependent copy pattern to detect reordered or stale pixels.
+ * @param[in] x Pixel column.
+ * @return Deterministic RGB565 test value; no hardware access or shared state changes.
+ */
 static uint16_t fct_dma2d_pixel(uint16_t x)
 {
     return (uint16_t) ((uint32_t) x * 73U ^ 0x5aa5U);
 }
 
+/**
+ * @brief Verify DMA2D fill, rectangle stride and row copy by reading all pixels on the CPU.
+ * @param[in,out] context Worker context for cancellation and the result explanation.
+ * @return 0 after exact readback and cleanup, or a display, checkpoint or mismatch error.
+ * @note Overwrites the display framebuffer with the backlight off. Full readback
+ *       also detects writes outside the target rectangle; panel output is not tested.
+ */
 int fct_run_dma2d(fct_context_t *context)
 {
     int result = hal_display_ready();

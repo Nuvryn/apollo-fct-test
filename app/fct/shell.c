@@ -3,6 +3,10 @@
  * @brief Adapt Zephyr Shell commands to FCT requests and mirror worker output.
  * @details Test submission returns control to the shell immediately so the
  *          operator can query status, confirm observations or request a stop.
+ *          Zephyr invokes cmd_* handlers through the registered function pointers
+ *          in Shell thread context. argc/argv refer to the matched command:
+ *          for "fct run led", argv[0] is "run" and argv[1] is "led".
+ *          Registration checks argument counts before invoking each handler.
  */
 #include <errno.h>
 #include <stdlib.h>
@@ -16,6 +20,11 @@
 #include "support/lcd_log.h"
 #include "support/ethernet.h"
 
+/**
+ * @brief Mirror an FCT message to the UART Shell and optional LCD log.
+ * @param[in] text NUL-terminated message, consumed synchronously.
+ * @note No return value. May run in worker context; unavailable UART output is skipped.
+ */
 void fct_shell_output(const char *text)
 {
     const struct shell *shell = shell_backend_uart_get_ptr();
@@ -26,6 +35,12 @@ void fct_shell_output(const char *text)
     support_lcd_log_write(text);
 }
 
+/**
+ * @brief Print a short explanation for a rejected command without changing its status.
+ * @param[in] shell Shell instance used for error output.
+ * @param[in] result Status from parsing, submission or a synchronous diagnostic.
+ * @return The original status; zero produces no additional output.
+ */
 static int fct_shell_result(const struct shell *shell, int result)
 {
     if (result != 0)
@@ -38,6 +53,11 @@ static int fct_shell_result(const struct shell *shell, int result)
     return result;
 }
 
+/**
+ * @brief Handle "fct list": print registered tests and their selection requirements.
+ * @param[in] shell Output instance; argc/argv are unused command arguments.
+ * @return 0 after listing; does not submit or run tests.
+ */
 static int cmd_list(const struct shell *shell, size_t argc, char **argv)
 {
     (void) argc;
@@ -51,6 +71,11 @@ static int cmd_list(const struct shell *shell, size_t argc, char **argv)
     return 0;
 }
 
+/**
+ * @brief Handle "fct info <id>": show a case description and overall timeout.
+ * @param[in] shell Output instance; argv[1] is the ID, argc is count-checked by Shell.
+ * @return 0 if found, or -ENOENT for an unknown ID; reads constant registry data.
+ */
 static int cmd_info(const struct shell *shell, size_t argc, char **argv)
 {
     (void) argc;
@@ -67,6 +92,11 @@ static int cmd_info(const struct shell *shell, size_t argc, char **argv)
     return fct_shell_result(shell, -ENOENT);
 }
 
+/**
+ * @brief Handle "fct run <id|all>" by queueing work for the FCT thread.
+ * @param[in] shell Output instance; argv[1] is the selection, argc is checked by Shell.
+ * @return Admission status from fct_start(); zero means queued, not test passed.
+ */
 static int cmd_run(const struct shell *shell, size_t argc, char **argv)
 {
     int result;
@@ -79,6 +109,11 @@ static int cmd_run(const struct shell *shell, size_t argc, char **argv)
     return fct_shell_result(shell, result);
 }
 
+/**
+ * @brief Handle "fct status": print a busy/idle snapshot without waiting for the worker.
+ * @param[in] shell Output instance; argc/argv are unused.
+ * @return 0 after printing the session state.
+ */
 static int cmd_status(const struct shell *shell, size_t argc, char **argv)
 {
     (void) argc;
@@ -87,6 +122,11 @@ static int cmd_status(const struct shell *shell, size_t argc, char **argv)
     return 0;
 }
 
+/**
+ * @brief Handle "fct results": print a locked snapshot of each RAM result in turn.
+ * @param[in] shell Output instance; argc/argv are unused.
+ * @return 0 on completion, or the first result-query error; never reruns a test.
+ */
 static int cmd_results(const struct shell *shell, size_t argc, char **argv)
 {
     (void) argc;
@@ -105,6 +145,11 @@ static int cmd_results(const struct shell *shell, size_t argc, char **argv)
     return 0;
 }
 
+/**
+ * @brief Handle "fct stop": request cooperative cancellation without waiting for cleanup.
+ * @param[in] shell Output instance; argc/argv are unused.
+ * @return Status from fct_stop(); the worker releases hardware resources separately.
+ */
 static int cmd_stop(const struct shell *shell, size_t argc, char **argv)
 {
     (void) argc;
@@ -112,6 +157,11 @@ static int cmd_stop(const struct shell *shell, size_t argc, char **argv)
     return fct_shell_result(shell, fct_stop());
 }
 
+/**
+ * @brief Handle "fct confirm pass|fail" for an operator-confirmed test.
+ * @param[in] shell Output instance; argv[1] is the verdict, argc is checked by Shell.
+ * @return -EINVAL for an invalid verdict, otherwise the confirmation admission status.
+ */
 static int cmd_confirm(const struct shell *shell, size_t argc, char **argv)
 {
     (void) argc;
@@ -122,6 +172,11 @@ static int cmd_confirm(const struct shell *shell, size_t argc, char **argv)
     return fct_shell_result(shell, fct_confirm(strcmp(argv[1], "pass") == 0));
 }
 
+/**
+ * @brief Handle "fct i2c probe <address>" synchronously in the Shell thread.
+ * @param[in] shell Output instance; argv[1] is a numeric address, argc is checked by Shell.
+ * @return Parsing or probe status; an ACK alone does not establish device functionality.
+ */
 static int cmd_probe(const struct shell *shell, size_t argc, char **argv)
 {
     char *end;
@@ -140,6 +195,13 @@ static int cmd_probe(const struct shell *shell, size_t argc, char **argv)
     return result;
 }
 
+/**
+ * @brief Share parsing and queue submission between the CAN TX and RX commands.
+ * @param[in] shell Output instance.
+ * @param[in] argv Command followed by bitrate, format, ID and payload/wait time.
+ * @param[in] transmit true for TX payload parsing, false for RX timeout parsing.
+ * @return Parsing or admission status; accepted stack-local parameters are copied by FCT.
+ */
 static int cmd_can_submit(const struct shell *shell, char **argv, bool transmit)
 {
     fct_can_request_t request;
@@ -154,16 +216,31 @@ static int cmd_can_submit(const struct shell *shell, char **argv, bool transmit)
     }
     return fct_shell_result(shell, result);
 }
+/**
+ * @brief Submit "fct can tx" through the common CAN parser; no bus traffic runs here.
+ * @param[in] shell Output instance; argc/argv contain the count-checked TX arguments.
+ * @return Parsing or admission status from cmd_can_submit().
+ */
 static int cmd_can_tx(const struct shell *shell, size_t argc, char **argv)
 {
     (void) argc;
     return cmd_can_submit(shell, argv, true);
 }
+/**
+ * @brief Submit "fct can rx" through the common CAN parser; reception runs in the worker.
+ * @param[in] shell Output instance; argc/argv contain the count-checked RX arguments.
+ * @return Parsing or admission status from cmd_can_submit().
+ */
 static int cmd_can_rx(const struct shell *shell, size_t argc, char **argv)
 {
     (void) argc;
     return cmd_can_submit(shell, argv, false);
 }
+/**
+ * @brief Parse and submit "fct eeprom read <offset> <length>" without writing device data.
+ * @param[in] shell Output instance; argv[1..2] specify the range, argc is checked by Shell.
+ * @return Range-validation or queue-admission status; the worker prints the data later.
+ */
 static int cmd_eeprom_read(const struct shell *shell, size_t argc, char **argv)
 {
     (void)argc;
@@ -173,6 +250,11 @@ static int cmd_eeprom_read(const struct shell *shell, size_t argc, char **argv)
     if (result == 0) { shell_print(shell, "Accepted EEPROM read; use fct results / fct stop"); }
     return fct_shell_result(shell, result);
 }
+/**
+ * @brief Explicitly submit the EEPROM write/readback/restore test of the final page.
+ * @param[in] shell Output instance; argc/argv are unused.
+ * @return Admission status; the worker must restore the backup even after cancellation.
+ */
 static int cmd_eeprom_test(const struct shell *shell, size_t argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -180,6 +262,9 @@ static int cmd_eeprom_test(const struct shell *shell, size_t argc, char **argv)
     if (result == 0) { shell_print(shell, "Accepted write/restore test 0xf8..0xff; keep power on; fct results"); }
     return fct_shell_result(shell, result);
 }
+/* These macros build constant child-command tables; they do not execute handlers.
+ * Mandatory argument counts include the matched command token itself.
+ */
 SHELL_STATIC_SUBCMD_SET_CREATE(s_eeprom_commands,
     SHELL_CMD_ARG(read, NULL, "<offset:0..255> <length:1..256>; read only", cmd_eeprom_read, 3, 0),
     SHELL_CMD_ARG(test, NULL, "Write test last page with backup/restore; keep power on", cmd_eeprom_test, 1, 0),
@@ -191,6 +276,12 @@ SHELL_STATIC_SUBCMD_SET_CREATE(s_can_commands,
 SHELL_STATIC_SUBCMD_SET_CREATE(s_i2c_commands,
     SHELL_CMD_ARG(probe, NULL, "Address-only probe, e.g. 0x50; no data write", cmd_probe, 2, 0),
     SHELL_SUBCMD_SET_END);
+/**
+ * @brief Control LCD log mirroring or print a demonstration while FCT is idle.
+ * @param[in] shell Output instance; argv[1] is on/off/clear/test, argc is checked by Shell.
+ * @return -EBUSY during a session, -EINVAL for unknown actions, or the display status.
+ * @note Executes synchronously; demo PASS/FAIL text is not a hardware verdict.
+ */
 static int cmd_lcd_log(const struct shell *shell, size_t argc, char **argv)
 {
     (void)argc;
@@ -211,6 +302,11 @@ static int cmd_lcd_log(const struct shell *shell, size_t argc, char **argv)
     else { result = -EINVAL; }
     return fct_shell_result(shell, result);
 }
+/**
+ * @brief Print PHY identity, link state, counters and hardware diagnostic registers.
+ * @param[in] shell Output instance; argc/argv are unused.
+ * @return 0 after printing, or the backend snapshot error; does not initialize Ethernet.
+ */
 static int cmd_net_status(const struct shell *shell, size_t argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -233,6 +329,12 @@ static int cmd_net_status(const struct shell *shell, size_t argc, char **argv)
         status.rx_desc[0], status.rx_desc[1], status.rx_desc[2], status.rx_desc[3]);
     return 0;
 }
+/**
+ * @brief Run the synchronous MAC loopback diagnostic when no FCT session is active.
+ * @param[in] shell Output instance; argc/argv are unused.
+ * @return -EBUSY during a session, otherwise the diagnostic status.
+ * @note Runs in Shell context and excludes the PHY and cable from its verdict.
+ */
 static int cmd_net_loopback(const struct shell *shell, size_t argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -241,6 +343,12 @@ static int cmd_net_loopback(const struct shell *shell, size_t argc, char **argv)
     shell_print(shell, "MAC internal loopback: %s (%d); excludes PHY/cable", result == 0 ? "PASS" : "FAIL", result);
     return fct_shell_result(shell, result);
 }
+/**
+ * @brief Run synchronous PHY near-end loopback, then let normal negotiation resume.
+ * @param[in] shell Output instance; argc/argv are unused.
+ * @return -EBUSY during a session, otherwise the diagnostic status.
+ * @note Runs in Shell context, exercises RMII and the PHY, and excludes the cable.
+ */
 static int cmd_net_phy_loopback(const struct shell *shell, size_t argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -250,6 +358,11 @@ static int cmd_net_phy_loopback(const struct shell *shell, size_t argc, char **a
         result == 0 ? "PASS" : "FAIL", result);
     return fct_shell_result(shell, result);
 }
+/**
+ * @brief Toggle raw RX logging without changing the diagnostic MAC filters.
+ * @param[in] shell Output instance; argv[1] is on/off, argc is checked by Shell.
+ * @return 0 after updating the backend flag, or -EINVAL for an unknown action.
+ */
 static int cmd_net_rx_log(const struct shell *shell, size_t argc, char **argv)
 {
     (void)argc;
@@ -279,4 +392,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(s_fct_commands,
     SHELL_CMD(eeprom, &s_eeprom_commands, "AT24C02 at 0x50 on I2C2", NULL),
     SHELL_CMD(i2c, &s_i2c_commands, "Manual I2C diagnostics", NULL),
     SHELL_SUBCMD_SET_END);
+/* Publish the root in Zephyr's iterable command section. The Shell follows
+ * subcommand pointers and invokes the selected handler; main() need not register it.
+ */
 SHELL_CMD_REGISTER(fct, &s_fct_commands, "Apollo V1 functional tests", NULL);
