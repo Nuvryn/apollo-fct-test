@@ -1,4 +1,9 @@
-/** @file can_test.c @brief Classic-CAN tests; callbacks only update static ISR-safe state. */
+/**
+ * @file can_test.c
+ * @brief Run classic-CAN loopback, external TX and external RX tests.
+ * @details Driver callbacks capture events in static storage under short critical
+ *          sections. The FCT worker waits, checks results and owns cleanup.
+ */
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -66,6 +71,15 @@ static void can_completed(void *argument, int status)
     osal_critical_exit(key);
 }
 
+/**
+ * @brief Wait for the events required by the current test.
+ * @param[in] context Active case context used for cancellation and its deadline.
+ * @param[in] transmit Require the driver TX completion callback.
+ * @param[in] receive Require a matching RX frame.
+ * @param[in] wait_ms CAN operation timeout in milliseconds.
+ * @param[out] message Optional destination for the received frame on RX success.
+ * @return 0 when the required events arrive or a negative errno on failure.
+ */
 static int can_wait(fct_context_t *context, bool transmit, bool receive, uint32_t wait_ms,
     hal_can_msg_t *message)
 {
@@ -105,8 +119,16 @@ static int can_wait(fct_context_t *context, bool transmit, bool receive, uint32_
     } while (true);
 }
 
+/**
+ * @brief Disarm event capture, check controller health and clean up test resources.
+ * @param[in] bus Controller to stop, or NULL if no controller was acquired.
+ * @param[in] filter Installed filter token, or a negative value if none.
+ * @param[in] result Test outcome before checking controller health and cleanup.
+ * @return The original test error, the first health or cleanup error, or 0.
+ */
 static int can_close(hal_can_bus_t bus, int filter, int result)
 {
+    /* Stopping can complete a pending TX synchronously. Disable event capture first. */
     uintptr_t key = osal_critical_enter();
     s_events.active = false;
     osal_critical_exit(key);
@@ -187,6 +209,7 @@ int fct_run_can_loopback(fct_context_t *context)
             .flags = idx == 0U ? 0 : HAL_CAN_EXT_ID,
             .len = 8};
         hal_can_msg_t actual;
+        /* Give each frame a fresh payload so stale RX data cannot pass the comparison. */
         uint32_t nonce = ++s_nonce;
         for (unsigned int byte = 0; byte < 4U; byte++)
         {

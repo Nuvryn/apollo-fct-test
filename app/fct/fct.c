@@ -1,4 +1,10 @@
-/** @file fct.c @brief Single-worker test scheduling, cancellation and results. */
+/**
+ * @file fct.c
+ * @brief Single-worker test scheduling, cancellation and results.
+ * @details Shell commands publish a case index and copy any parameters into
+ *          session storage. The worker owns execution and publishes each case's
+ *          result. Cancellation is observed through fct_checkpoint().
+ */
 #include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -128,7 +134,9 @@ int fct_checkpoint(const fct_context_t *context)
         return -ECANCELED;
     }
     return context->timeout_ms != 0U &&
-        (uint32_t) (osal_get_tick_ms() - context->started_ms) >= context->timeout_ms ? -ETIMEDOUT : 0;
+                   (uint32_t) (osal_get_tick_ms() - context->started_ms) >= context->timeout_ms
+               ? -ETIMEDOUT
+               : 0;
 }
 
 int fct_sleep(const fct_context_t *context, uint32_t delay_ms)
@@ -219,6 +227,7 @@ int fct_stop(void)
 
 static int fct_start_request(const char *id, const fct_can_request_t *request, const fct_eeprom_read_t *eeprom)
 {
+    /* A negative index identifies the batch request in the single-slot queue. */
     int selected = -1;
     int result;
     if (!s_initialized || id == NULL)
@@ -229,7 +238,10 @@ static int fct_start_request(const char *id, const fct_can_request_t *request, c
     {
         return -EINVAL;
     }
-    if (strcmp(id, "eeprom-read") == 0 && eeprom == NULL) { return -EINVAL; }
+    if (strcmp(id, "eeprom-read") == 0 && eeprom == NULL)
+    {
+        return -EINVAL;
+    }
     if (strcmp(id, "all") != 0)
     {
         for (size_t idx = 0; idx < fct_count(); idx++)
@@ -251,6 +263,9 @@ static int fct_start_request(const char *id, const fct_can_request_t *request, c
         fct_unlock();
         return -EBUSY;
     }
+    /* Reserve the session before copying command parameters so they remain
+     * stable while the worker handles the request.
+     */
     s_busy = true;
     s_cancel = false;
     s_waiting = false;
@@ -258,7 +273,10 @@ static int fct_start_request(const char *id, const fct_can_request_t *request, c
     {
         s_can_request = *request;
     }
-    if (eeprom != NULL) { s_eeprom_read = *eeprom; }
+    if (eeprom != NULL)
+    {
+        s_eeprom_read = *eeprom;
+    }
     /* Reset only the selected session's results before publishing it. */
     for (size_t idx = 0; idx < fct_count(); idx++)
     {
@@ -310,11 +328,17 @@ static void fct_execute(size_t index, bool batch)
     context.can_request = s_can_request;
     context.eeprom_read = s_eeprom_read;
     fct_unlock();
+    /* Suspend the LCD log while a display test owns the framebuffer so worker
+     * output cannot overwrite the pattern under test.
+     */
     bool owns_display = strcmp(s_cases[index].info.id, "touch") == 0 ||
-        strncmp(s_cases[index].info.id, "lvgl-", 5) == 0 ||
-        strcmp(s_cases[index].info.id, "lcd") == 0 ||
-        strcmp(s_cases[index].info.id, "lcd-dma2d") == 0 || strcmp(s_cases[index].info.id, "dma2d") == 0;
-    if (owns_display) { support_lcd_log_suspend(true); }
+                        strncmp(s_cases[index].info.id, "lvgl-", 5) == 0 ||
+                        strcmp(s_cases[index].info.id, "lcd") == 0 ||
+                        strcmp(s_cases[index].info.id, "lcd-dma2d") == 0 || strcmp(s_cases[index].info.id, "dma2d") == 0;
+    if (owns_display)
+    {
+        support_lcd_log_suspend(true);
+    }
     result = fct_checkpoint(&context);
     if (result == 0 && batch && s_cases[index].info.interactive)
     {
@@ -355,7 +379,10 @@ static void fct_execute(size_t index, bool batch)
     s_results[index] = outcome;
     fct_unlock();
     fct_output("%s %s: %s", s_cases[index].info.id, fct_state_name(outcome.state), outcome.reason);
-    if (owns_display) { support_lcd_log_suspend(false); }
+    if (owns_display)
+    {
+        support_lcd_log_suspend(false);
+    }
 }
 
 int fct_process_next(uint32_t timeout_ms)

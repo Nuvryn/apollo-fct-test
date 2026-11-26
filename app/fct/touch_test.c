@@ -21,12 +21,13 @@ static hal_touch_sample_t s_last;
 static void touch_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
     struct display_buffer_descriptor desc = {
-        .width = (uint16_t) lv_area_get_width(area), .height = (uint16_t) lv_area_get_height(area),
-        .pitch = (uint16_t) lv_area_get_width(area),
-        .buf_size = (size_t) lv_area_get_width(area) * lv_area_get_height(area) * sizeof(uint16_t)};
+        .width = (uint16_t) lv_area_get_width(area), .height = (uint16_t) lv_area_get_height(area), .pitch = (uint16_t) lv_area_get_width(area), .buf_size = (size_t) lv_area_get_width(area) * lv_area_get_height(area) * sizeof(uint16_t)};
     int result = display_write(DEVICE_DT_GET(DT_NODELABEL(ltdc)), (uint16_t) area->x1,
         (uint16_t) area->y1, &desc, pixels);
-    if (result != 0 && s_error == 0) { s_error = result; }
+    if (result != 0 && s_error == 0)
+    {
+        s_error = result;
+    }
     lv_display_flush_ready(display);
 }
 
@@ -37,19 +38,28 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     int result = hal_touch_read(&sample);
     if (result != 0)
     {
-        if (s_error == 0) { s_error = result; }
+        if (s_error == 0)
+        {
+            s_error = result;
+        }
         data->state = LV_INDEV_STATE_RELEASED;
-        data->point.x = s_last.x; data->point.y = s_last.y;
+        data->point.x = s_last.x;
+        data->point.y = s_last.y;
         return;
     }
     if (!s_armed)
     {
-        if (!sample.pressed) { s_armed = true; }
+        if (!sample.pressed)
+        {
+            s_armed = true;
+        }
         data->state = LV_INDEV_STATE_RELEASED;
-        data->point.x = 0; data->point.y = 0;
+        data->point.x = 0;
+        data->point.y = 0;
         return;
     }
-    data->point.x = sample.x; data->point.y = sample.y;
+    data->point.x = sample.x;
+    data->point.y = sample.y;
     data->state = sample.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     if (sample.pressed != s_pressed)
     {
@@ -69,7 +79,10 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 static void target_clicked(lv_event_t *event)
 {
     (void) event;
-    if (s_step >= 5U) { return; }
+    if (s_step >= 5U)
+    {
+        return;
+    }
     fct_output("Touch target %u/5 clicked at x=%u y=%u", s_step + 1U, s_last.x, s_last.y);
     s_step++;
     if (s_step < 5U)
@@ -97,13 +110,22 @@ int fct_run_touch(fct_context_t *context)
     fct_output("Touch %s addr=0x%02x version=0x%04x raw=%ux%u -> 1024x600 swap_xy=%u",
         info.controller, info.address, info.version, info.raw_width, info.raw_height, info.swap_xy ? 1U : 0U);
     result = hal_display_ready();
-    if (result != 0) { return result; }
+    if (result != 0)
+    {
+        return result;
+    }
     fct_lvgl_init();
     support_lvgl_accel_reset_stats();
     result = support_lvgl_accel_select(false);
-    if (result != 0) { return result; }
+    if (result != 0)
+    {
+        return result;
+    }
     lv_display_t *display = lv_display_create(HAL_DISPLAY_WIDTH, HAL_DISPLAY_HEIGHT);
-    if (display == NULL) { return -ENOMEM; }
+    if (display == NULL)
+    {
+        return -ENOMEM;
+    }
     lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(display, s_buffer, NULL, sizeof(s_buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, touch_flush);
@@ -127,10 +149,17 @@ int fct_run_touch(fct_context_t *context)
     lv_obj_remove_flag(s_target, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_target, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_target, target_clicked, LV_EVENT_CLICKED, NULL);
-    s_step = 0; s_error = 0; s_armed = false; s_pressed = false;
+    s_step = 0;
+    s_error = 0;
+    s_armed = false;
+    s_pressed = false;
     s_last = (hal_touch_sample_t){0};
     lv_indev_t *input = lv_indev_create();
-    if (input == NULL) { lv_display_delete(display); return -ENOMEM; }
+    if (input == NULL)
+    {
+        lv_display_delete(display);
+        return -ENOMEM;
+    }
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
     lv_indev_set_display(input, display);
     lv_indev_set_read_cb(input, touch_read);
@@ -140,10 +169,16 @@ int fct_run_touch(fct_context_t *context)
     while (result == 0 && s_step < 5U)
     {
         result = fct_checkpoint(context);
-        if (result != 0) { break; }
+        if (result != 0)
+        {
+            break;
+        }
         (void) lv_timer_handler();
         result = s_error;
-        if (result == 0) { result = fct_sleep(context, 10); }
+        if (result == 0)
+        {
+            result = fct_sleep(context, 10);
+        }
     }
     /* Stop polling before deleting the objects referenced by the read callback. */
     lv_indev_delete(input);
@@ -160,9 +195,13 @@ int fct_run_touch(fct_context_t *context)
         }
     }
     lv_display_delete(display);
-    s_target = NULL; s_status = NULL;
+    s_target = NULL;
+    s_status = NULL;
     int cleanup = hal_display_blanking(true);
-    if (result == 0) { result = cleanup; }
+    if (result == 0)
+    {
+        result = cleanup;
+    }
     (void) snprintf(context->reason, sizeof(context->reason), "%s: five press/release LVGL clicks confirmed", info.controller);
     return result;
 }

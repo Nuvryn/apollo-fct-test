@@ -323,6 +323,9 @@ static void ethernet_service(void *a, void *b, void *c)
                 k_mutex_lock(&s_hw_lock, K_FOREVER); s_status.dropped++; k_mutex_unlock(&s_hw_lock);
                 continue;
             }
+            /* A successful input transfers pbuf ownership to lwIP. On failure
+             * the polling thread still owns the packet and must free it.
+             */
             if (s_netif.input(packet, &s_netif) != ERR_OK)
             {
                 pbuf_free(packet);
@@ -402,6 +405,9 @@ int support_eth_start(void)
         k_mutex_unlock(&s_hw_lock); k_mutex_unlock(&s_admin); return result;
     }
     k_mutex_unlock(&s_hw_lock);
+    /* A registration timeout can leave add_interface queued in the lwIP core.
+     * Keep the guard set to prevent a second registration request.
+     */
     s_registration_started = true;
     k_sem_reset(&s_added);
     err_t error = tcpip_callback(add_interface, NULL);

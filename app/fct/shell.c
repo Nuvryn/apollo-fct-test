@@ -1,4 +1,9 @@
-/** @file shell.c @brief Zephyr-only command and output adapter. */
+/**
+ * @file shell.c
+ * @brief Adapt Zephyr Shell commands to FCT requests and mirror worker output.
+ * @details Test submission returns control to the shell immediately so the
+ *          operator can query status, confirm observations or request a stop.
+ */
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>

@@ -39,6 +39,7 @@ int fct_eeprom_parse_read(const char *offset, const char *length, fct_eeprom_rea
 static int eeprom_read(hal_i2c_bus_t bus, uint16_t offset, uint8_t *buffer, uint16_t length)
 {
     uint8_t address = (uint8_t) offset;
+    /* Select the byte address and issue a repeated START for the AT24C02 random read. */
     hal_i2c_msg_t messages[] = {
         {.addr = EEPROM_ADDRESS, .flags = HAL_I2C_WR | HAL_I2C_NO_STOP, .buf = &address, .len = 1},
         {.addr = EEPROM_ADDRESS, .flags = HAL_I2C_RD, .buf = buffer, .len = length}};
@@ -66,6 +67,7 @@ static int eeprom_write(hal_i2c_bus_t bus, uint16_t offset, const uint8_t *buffe
     while (length > 0U)
     {
         uint8_t payload[EEPROM_PAGE_SIZE + 1U];
+        /* Crossing a page boundary in one write wraps within that page. */
         uint16_t chunk = EEPROM_PAGE_SIZE - offset % EEPROM_PAGE_SIZE;
         if (chunk > length)
         {

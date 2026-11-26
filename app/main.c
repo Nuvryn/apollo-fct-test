@@ -1,6 +1,8 @@
 /**
  * @file main.c
- * @brief Start the test worker; Zephyr initializes the serial shell.
+ * @brief Bring up the FCT worker and the lwIP core after Zephyr device initialization.
+ * @details Zephyr initializes the serial shell. The Ethernet tests bring up
+ *          the physical interface on demand.
  */
 #include <zephyr/logging/log.h>
 #include "fct/fct.h"

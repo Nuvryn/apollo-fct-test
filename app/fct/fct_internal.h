@@ -6,6 +6,7 @@
 #include "fct/can_test.h"
 #include "fct/eeprom_test.h"
 
+/** Worker-owned context for one case, including a snapshot of request parameters. */
 typedef struct
 {
     uint32_t started_ms;
@@ -17,7 +18,21 @@ typedef struct
 } fct_context_t;
 
 void fct_output(const char *format, ...);
+
+/**
+ * @brief Check the session's cancel flag and the case's elapsed-time limit.
+ * @param[in] context Active case context.
+ * @return -ECANCELED if stopped, -ETIMEDOUT if expired, or 0 to continue.
+ * @note Call from task context because the cancel flag is read under a mutex.
+ */
 int fct_checkpoint(const fct_context_t *context);
+
+/**
+ * @brief Sleep in short intervals so the case can react to cancel or timeout.
+ * @param[in] context Active case context.
+ * @param[in] delay_ms Requested delay in milliseconds.
+ * @return 0 after the delay or the negative errno from fct_checkpoint().
+ */
 int fct_sleep(const fct_context_t *context, uint32_t delay_ms);
 int fct_wait_confirmation(const fct_context_t *context);
 int fct_run_eeprom_read(fct_context_t *context);

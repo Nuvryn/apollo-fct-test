@@ -66,6 +66,7 @@ int hal_can_configure(hal_can_bus_t bus, uint32_t bitrate, hal_can_mode_t mode)
             native = CAN_MODE_NORMAL;
             break;
         case HAL_CAN_MODE_INTERNAL_LOOPBACK:
+            /* M_CAN uses listen-only with loopback to keep test frames off the bus. */
             native = CAN_MODE_LOOPBACK | CAN_MODE_LISTENONLY;
             break;
         case HAL_CAN_MODE_LISTEN_ONLY:
@@ -165,7 +166,9 @@ int hal_can_send(hal_can_bus_t bus, const hal_can_msg_t *message, uint32_t timeo
         (void) k_mutex_unlock(&s_can_lock);
         return -EBUSY;
     }
-    /* Always asynchronous, even with no application callback. */
+    /* Keep the native callback to select asynchronous send and release the TX
+     * slot on completion, even when the application requests no notification.
+     */
     result = can_send(s_device, &native,
         K_MSEC(timeout_ms), can_tx_complete, slot);
     if (result != 0)
@@ -269,6 +272,7 @@ int hal_can_add_rx_filter(hal_can_bus_t bus, const hal_can_filter_t *filter,
         }
         goto done;
     }
+    /* Publish the logical filter only after all required native filters are installed. */
     key = osal_critical_enter();
     slot->token = s_next_token++;
     slot->active = true;

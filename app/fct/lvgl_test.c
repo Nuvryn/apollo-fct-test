@@ -49,8 +49,7 @@ static void ui_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixe
         else
         {
             struct display_buffer_descriptor desc = {
-                .buf_size = UI_BUFFER_BYTES / 2, .width = HAL_DISPLAY_WIDTH,
-                .height = HAL_DISPLAY_HEIGHT / 2, .pitch = HAL_DISPLAY_WIDTH};
+                .buf_size = UI_BUFFER_BYTES / 2, .width = HAL_DISPLAY_WIDTH, .height = HAL_DISPLAY_HEIGHT / 2, .pitch = HAL_DISPLAY_WIDTH};
             /* Split writes prevent LTDC's full-frame pointer-swap optimization:
              * both modes must copy into the same driver-owned framebuffer. */
             result = display_write(DEVICE_DT_GET(DT_NODELABEL(ltdc)), 0, 0, &desc, pixels);
@@ -84,8 +83,7 @@ static void ui_stats(lv_obj_t *label, bool dma, unsigned int frame,
     uint64_t fps10 = us == 0U ? 0U : (uint64_t) completed * 10000000U / us;
     (void) snprintf(text, sizeof(text),
         "%s | Frame %u/%u | %s\nProcessing FPS: %llu.%llu | avg frame: %llu us | avg flush: %llu us",
-        s_draw_scene ? (s_native ? "DMA2D draw / CPU copy" : "SW draw / CPU copy") :
-            (dma ? "DMA2D copy" : "CPU copy"), frame, UI_FRAMES, done ? "DONE" : "RUN (average of prior frames)",
+        s_draw_scene ? (s_native ? "DMA2D draw / CPU copy" : "SW draw / CPU copy") : (dma ? "DMA2D copy" : "CPU copy"), frame, UI_FRAMES, done ? "DONE" : "RUN (average of prior frames)",
         (unsigned long long) (fps10 / 10U), (unsigned long long) (fps10 % 10U),
         (unsigned long long) (completed == 0U ? 0U : us / completed),
         (unsigned long long) (completed == 0U ? 0U : flush_us / completed));
@@ -235,7 +233,7 @@ static int ui_run(fct_context_t *context, bool dma, bool draw_scene, bool native
             result = hal_display_read_row(y, s_verify, HAL_DISPLAY_WIDTH);
         }
         if (result == 0 && memcmp(s_verify, s_buffer + (size_t) y * HAL_DISPLAY_WIDTH,
-            sizeof(s_verify)) != 0)
+                               sizeof(s_verify)) != 0)
         {
             result = -EIO;
         }

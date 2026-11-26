@@ -33,19 +33,27 @@ static uint32_t s_chunks;
 
 static void background(void *a, void *b, void *c)
 {
-    (void) a; (void) b; (void) c;
+    (void) a;
+    (void) b;
+    (void) c;
     int64_t due = k_uptime_get() + BG_PERIOD_MS;
     s_bg_due = due;
     k_sem_give(&s_bg_ready);
     while (atomic_get(&s_bg_running) != 0)
     {
         k_sleep(K_TIMEOUT_ABS_MS(due));
-        if (atomic_get(&s_bg_running) == 0) { break; }
+        if (atomic_get(&s_bg_running) == 0)
+        {
+            break;
+        }
         int64_t now = k_uptime_get();
         uint32_t late = now > due ? (uint32_t) (now - due) : 0U;
         s_bg_samples++;
         s_bg_missed += late / BG_PERIOD_MS;
-        if (late > s_bg_max_late_ms) { s_bg_max_late_ms = late; }
+        if (late > s_bg_max_late_ms)
+        {
+            s_bg_max_late_ms = late;
+        }
         due += (int64_t) (late / BG_PERIOD_MS + 1U) * BG_PERIOD_MS;
         s_bg_due = due;
     }
@@ -54,12 +62,18 @@ static void background(void *a, void *b, void *c)
 static int verify_chunk(const lv_area_t *area, const uint16_t *source)
 {
     uint16_t *frame = display_get_framebuffer(DEVICE_DT_GET(DT_NODELABEL(ltdc)));
-    if (frame == NULL) { return -ENODEV; }
+    if (frame == NULL)
+    {
+        return -ENODEV;
+    }
     size_t width = (size_t) lv_area_get_width(area);
     for (int32_t y = area->y1; y <= area->y2; y++)
     {
         const uint16_t *row = frame + (size_t) y * HAL_DISPLAY_WIDTH + area->x1;
-        if (memcmp(row, source, width * sizeof(*source)) != 0) { return -EIO; }
+        if (memcmp(row, source, width * sizeof(*source)) != 0)
+        {
+            return -EIO;
+        }
         source += width;
     }
     return 0;
@@ -67,13 +81,25 @@ static int verify_chunk(const lv_area_t *area, const uint16_t *source)
 
 static void partial_wait(lv_display_t *display)
 {
-    if (!s_pending) { return; }
+    if (!s_pending)
+    {
+        return;
+    }
     uint32_t start = k_cycle_get_32();
     int result = support_lvgl_flush_wait();
-    if (s_count) { s_wait_cycles += (uint32_t) (k_cycle_get_32() - start); }
+    if (s_count)
+    {
+        s_wait_cycles += (uint32_t) (k_cycle_get_32() - start);
+    }
     s_pending = false;
-    if (result == 0 && s_validate) { result = verify_chunk(&s_area, s_source); }
-    if (result != 0 && s_error == 0) { s_error = result; }
+    if (result == 0 && s_validate)
+    {
+        result = verify_chunk(&s_area, s_source);
+    }
+    if (result != 0 && s_error == 0)
+    {
+        s_error = result;
+    }
     /* Only worker context touches LVGL; ISR merely releases a semaphore. */
     lv_display_flush_ready(display);
 }
@@ -104,31 +130,52 @@ static void partial_flush(lv_display_t *display, const lv_area_t *area, uint8_t 
     {
         struct display_buffer_descriptor desc = {
             .buf_size = (size_t) width * height * sizeof(uint16_t),
-            .width = width, .height = height, .pitch = width};
+            .width = width,
+            .height = height,
+            .pitch = width};
         result = display_write(DEVICE_DT_GET(DT_NODELABEL(ltdc)),
             (uint16_t) area->x1, (uint16_t) area->y1, &desc, pixels);
-        if (result == 0 && s_validate) { result = verify_chunk(area, (const uint16_t *) pixels); }
+        if (result == 0 && s_validate)
+        {
+            result = verify_chunk(area, (const uint16_t *) pixels);
+        }
     }
-    if (result != 0 && s_error == 0) { s_error = result; }
+    if (result != 0 && s_error == 0)
+    {
+        s_error = result;
+    }
     lv_display_flush_ready(display);
 }
 
 static int partial_run(fct_context_t *context, bool dma)
 {
     int result = hal_display_ready();
-    if (result != 0) { return result; }
+    if (result != 0)
+    {
+        return result;
+    }
     fct_lvgl_init();
     support_lvgl_accel_reset_stats();
     result = support_lvgl_accel_select(false);
-    if (result != 0) { return result; }
+    if (result != 0)
+    {
+        return result;
+    }
     lv_display_t *display = lv_display_create(HAL_DISPLAY_WIDTH, HAL_DISPLAY_HEIGHT);
-    if (display == NULL) { return -ENOMEM; }
+    if (display == NULL)
+    {
+        return -ENOMEM;
+    }
     lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(display, s_buffers[0], s_buffers[1], sizeof(s_buffers[0]),
         LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, partial_flush);
     lv_display_set_flush_wait_cb(display, partial_wait);
-    s_dma = dma; s_pending = false; s_validate = false; s_count = false; s_error = 0;
+    s_dma = dma;
+    s_pending = false;
+    s_validate = false;
+    s_count = false;
+    s_error = 0;
     lv_obj_t *screen = lv_display_get_screen_active(display);
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x102030), 0);
     lv_obj_t *title = lv_label_create(screen);
@@ -151,9 +198,16 @@ static int partial_run(fct_context_t *context, bool dma)
     lv_refr_now(display);
     partial_wait(display);
     result = s_error;
-    if (result == 0) { result = hal_display_blanking(false); }
-    s_bytes = 0; s_wait_cycles = 0; s_chunks = 0;
-    s_bg_samples = 0; s_bg_missed = 0; s_bg_max_late_ms = 0;
+    if (result == 0)
+    {
+        result = hal_display_blanking(false);
+    }
+    s_bytes = 0;
+    s_wait_cycles = 0;
+    s_chunks = 0;
+    s_bg_samples = 0;
+    s_bg_missed = 0;
+    s_bg_max_late_ms = 0;
     bool bg_started = false;
     k_thread_runtime_stats_t cpu_before = {0}, cpu_after = {0};
     k_thread_runtime_stats_t ui_before = {0}, ui_after = {0};
@@ -175,7 +229,10 @@ static int partial_run(fct_context_t *context, bool dma)
     for (unsigned int frame = 0; result == 0 && frame < PARTIAL_FRAMES; frame++)
     {
         result = fct_checkpoint(context);
-        if (result != 0) { break; }
+        if (result != 0)
+        {
+            break;
+        }
         lv_obj_set_pos(tile, 80 + (int) (frame % 120U) * 4, 180);
         /* Updating the label every 30 frames avoids making it the workload. */
         if (frame % 30U == 0U)
@@ -202,7 +259,10 @@ static int partial_run(fct_context_t *context, bool dma)
         {
             uint32_t late = (uint32_t) (stopped_at - s_bg_due);
             s_bg_missed += late / BG_PERIOD_MS + 1U;
-            if (late > s_bg_max_late_ms) { s_bg_max_late_ms = late; }
+            if (late > s_bg_max_late_ms)
+            {
+                s_bg_max_late_ms = late;
+            }
         }
     }
     if (result == 0)
@@ -241,10 +301,19 @@ static int partial_run(fct_context_t *context, bool dma)
     partial_wait(display);
     lv_display_delete(display);
     int cleanup = hal_display_blanking(true);
-    if (result == 0) { result = cleanup; }
+    if (result == 0)
+    {
+        result = cleanup;
+    }
     (void) snprintf(context->reason, sizeof(context->reason), "PARTIAL %s: rectangle pixels verified, operator confirmed",
         dma ? "IRQ DMA2D" : "CPU");
     return result;
 }
-int fct_run_lvgl_partial_cpu(fct_context_t *context) { return partial_run(context, false); }
-int fct_run_lvgl_partial_dma2d(fct_context_t *context) { return partial_run(context, true); }
+int fct_run_lvgl_partial_cpu(fct_context_t *context)
+{
+    return partial_run(context, false);
+}
+int fct_run_lvgl_partial_dma2d(fct_context_t *context)
+{
+    return partial_run(context, true);
+}

@@ -31,8 +31,9 @@ static void flush_irq(const void *arg)
     k_sem_give(&s_done);
 }
 
-/* Clean/invalidate only cache lines touched by each destination row.
- * CPU must not modify this framebuffer until wait completes.
+/* Expand each destination row to cache-line boundaries. Clean before DMA to
+ * preserve adjacent dirty pixels, and invalidate after DMA so CPU readback sees
+ * the new pixels. The CPU must leave the framebuffer untouched until wait ends.
  */
 static int target_cache(bool prepare)
 {
@@ -102,6 +103,7 @@ int support_lvgl_flush_start(uint16_t x, uint16_t y, uint16_t width, uint16_t he
     s_pending = true;
     DMA2D->OPFCCR = 2U;
     DMA2D->FGPFCCR = 2U;
+    /* The source rectangle is packed. The destination advances by one full LCD row. */
     DMA2D->FGMAR = (uint32_t) (uintptr_t) pixels;
     DMA2D->FGOR = 0;
     DMA2D->OMAR = (uint32_t) (uintptr_t) s_target;
@@ -121,6 +123,7 @@ int support_lvgl_flush_wait(void)
     }
     int result = k_sem_take(&s_done, K_MSEC(100));
     result = result == 0 ? s_irq_result : -ETIMEDOUT;
+    /* Quiesce DMA even on timeout before releasing the buffers to the caller. */
     irq_disable(DMA2D_IRQn);
     __HAL_RCC_DMA2D_FORCE_RESET();
     __HAL_RCC_DMA2D_RELEASE_RESET();
