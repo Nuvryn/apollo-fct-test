@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
+
+/dts-v1/;
+
+/*
+ * ALIENTEK Apollo STM32H743 开发板 DTS
+ *
+ * 硬件:
+ *   CPU:  STM32H743IIT6 (LQFP176, Cortex-M7, 480MHz)
+ *   HSE:  25MHz
+ *   SDRAM: W9825G6KH-6 32MB @ 0xC0000000 (FMC bank 1)
+ *   CAN:  CAN1 PD0(RX)/PD1(TX), TJA1050 收发器
+ *   UART: USART1 PA9(TX)/PA10(RX), CH340 USB 串口
+ *   LED:  DS0(PB0 红), DS1(PB1 绿)
+ *   LCD:  LTDC RGB 接口, 支持 4.3/5/7 寸屏
+ *   Debug: SWD (PA13/PA14)
+ */
+
+#include <st/h7/stm32h743Xi.dtsi>
+#include <st/h7/stm32h743zitx-pinctrl.dtsi>
+
+/ {
+    model = "ALIENTEK Apollo STM32H743";
+    compatible = "alientek,apollo-stm32h743";
+
+    chosen {
+        zephyr,console = &usart1;
+        zephyr,shell-uart = &usart1;
+        zephyr,canbus = &fdcan1;
+        zephyr,sram = &sram0;
+        zephyr,flash = &flash0;
+        zephyr,dtcm = &dtcm;
+        zephyr,code-partition = &slot0_partition;
+    };
+
+    /* 核心板 LED */
+    leds: leds {
+        compatible = "gpio-leds";
+        red_led: led_0 {
+            gpios = <&gpiob 0 GPIO_ACTIVE_LOW>;
+            label = "DS0 (Red)";
+        };
+        green_led: led_1 {
+            gpios = <&gpiob 1 GPIO_ACTIVE_LOW>;
+            label = "DS1 (Green)";
+        };
+    };
+
+    /* 外部 32MB SDRAM (W9825G6KH-6, FMC bank 1) */
+    sdram2: sdram@c0000000 {
+        compatible = "mmio-sram";
+        reg = <0xc0000000 DT_SIZE_M(32)>;
+    };
+
+    aliases {
+        led0 = &red_led;
+        led1 = &green_led;
+        watchdog0 = &iwdg;
+        die-temp0 = &die_temp;
+        volt-sensor0 = &vref;
+        volt-sensor1 = &vbat;
+    };
+};
+
+/* ────────────── 时钟: HSE 25MHz → PLL 480MHz ────────────── */
+
+&clk_hse {
+    clock-frequency = <DT_FREQ_M(25)>;
+    status = "okay";
+};
+
+&pll {
+    div-m = <5>;       /* 25MHz / 5 = 5MHz */
+    mul-n = <192>;     /* 5MHz * 192 = 960MHz */
+    div-p = <2>;       /* 960MHz / 2 = 480MHz (sysclk) */
+    div-q = <8>;       /* 960MHz / 8 = 120MHz */
+    div-r = <2>;       /* 960MHz / 2 = 480MHz */
+    clocks = <&clk_hse>;
+    status = "okay";
+};
+
+&rcc {
+    clocks = <&pll>;
+    clock-frequency = <DT_FREQ_M(480)>;
+    d1cpre = <1>;
+    hpre = <2>;
+    d1ppre = <2>;
+    d2ppre1 = <2>;
+    d2ppre2 = <2>;
+    d3ppre = <2>;
+};
+
+/* ────────────── 电源 ────────────── */
+
+&pwr {
+    power-supply = "ldo";
+};
+
+/* ────────────── USART1: PA9(TX), PA10(RX) ────────────── */
+
+&usart1 {
+    pinctrl-0 = <&usart1_tx_pa9 &usart1_rx_pa10>;
+    pinctrl-names = "default";
+    current-speed = <115200>;
+    status = "okay";
+};
+
+/* ────────────── CAN1: PD0(RX), PD1(TX), TJA1050, 250kbps ────────────── */
+
+&fdcan1 {
+    pinctrl-0 = <&fdcan1_rx_pd0 &fdcan1_tx_pd1>;
+    pinctrl-names = "default";
+    bitrate = <250000>;
+    status = "okay";
+};
+
+/* ────────────── FMC SDRAM (W9825G6KH-6 32MB) ──────────────
+ * 外部 SDRAM 映射到 0xC0000000，供 LVGL 帧缓冲使用
+ * 注意: &fmc 节点需要 STM32 FMC 驱动支持，当前版本暂不启用
+ * 需要时取消注释并配置正确的 pinctrl
+ *
+&fmc {
+    ...
+};
+
+&sdram2 {
+    ...
+};
+ */
+
+/* ────────────── Flash 分区 (2MB) ────────────── */
+
+&flash0 {
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+
+        boot_partition: partition@0 {
+            label = "mcuboot";
+            reg = <0x00000000 DT_SIZE_K(64)>;
+        };
+
+        slot0_partition: partition@10000 {
+            label = "image-0";
+            reg = <0x00010000 DT_SIZE_K(960)>;
+        };
+    };
+};

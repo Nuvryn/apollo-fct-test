@@ -11,9 +11,15 @@ cmake -G Ninja -DZEPHYR_FIRMWARE=ON -DBOARD=apollo_stm32h743 -S . -B build-firmw
 cmake --build build-firmware -j 2
 ```
 
-本机 Zephyr 源码需要已有 `boards/alientek/apollo_stm32h743`。工程 overlay 根据 `docs/hardware.md` 修正其引脚和分区；无 boot，应用从内部 Flash `0x08000000` 直接启动。固件位于 `build-firmware/zephyr/zephyr.elf`、`zephyr.hex`、`zephyr.bin`；bin 烧录地址为 `0x08000000`。
+板级定义随工程保存在 `boards/alientek/apollo_stm32h743/`，固件构建在加载 Zephyr 前将工程根目录加入 `BOARD_ROOT`，无需向 Zephyr 源码目录复制板级文件。这 6 个文件直接来自用户另一台 PC 使用的板级目录，保留原始内容；工程级 `boards/apollo_stm32h743.overlay` 根据 `docs/hardware.md` 覆盖其引脚和分区，并配置 SDRAM、显示等测试资源。无 boot，应用从内部 Flash `0x08000000` 直接启动。固件位于 `build-firmware/zephyr/zephyr.elf`、`zephyr.hex`、`zephyr.bin`；bin 烧录地址为 `0x08000000`。
 
 默认导出 `build-firmware/compile_commands.json`，`.clangd` 使用此目录。真实固件不使用假 SDK 头。编译成功不代表实板测试通过。
+
+真实固件的 CMake 配置会自动生成 `<构建目录>/apollo-fct-test.code-workspace`。使用上面的命令时，生成文件为 `build-firmware/apollo-fct-test.code-workspace`；在 VS Code 中选择“文件 → 从文件打开工作区”打开它，即可同时浏览应用、Zephyr 源码和依赖模块。生成逻辑从当前 CMake 配置读取工程、Zephyr、West 模块和实际编译器路径，并为 clangd 指定本次构建的编译数据库及后台索引，无需固定应用和 Zephyr 的相对位置。常规 West `modules/` 目录合并为一个根目录，位于其外的模块单独加入。
+
+换电脑后先设置本机 Zephyr/工具链环境变量，再重新运行固件 CMake 配置并打开新生成的工作区，不要复制旧电脑的构建目录。工作区生成文件位于已忽略的构建目录内；Git 只保存 `cmake/vscode_workspace.cmake` 和模板。首次打开可执行 `clangd: Restart language server` 并等待后台索引完成。工作区生成不会改写 VS Code 全局配置；此前提到的 GCC 专用参数过滤仍由 clangd 配置处理。
+
+生成的工作区将 CMake Tools 活动工程固定为应用目录，并通过 `cmake.exclude` 排除用于阅读的 Zephyr、modules 等根目录，避免浏览内核文件时误切换构建工程。它还把本次成功配置所用的 Zephyr、GNU ARM 和 SDK 环境保存到本机工作区的 `cmake.configureEnvironment`，后续通过 UI 配置时沿用这些路径；这些值不会写入仓库的通用设置。
 
 ## 使用
 
@@ -63,7 +69,7 @@ cmake --build build-linux -j 2
 
 每个构建目录均导出 `compile_commands.json`；切换工具链时必须使用不同目录。Zephyr 离线校验使用 `cmake/zephyr_stubs/`，不可将其加入真实固件。
 
-VS Code CMake Tools 默认按 `.vscode/settings.json` 加载 ARM 交叉工具链，在 `build-zephyr` 中执行骨架校验。真实固件使用上面的固件构建命令，或现有 F5 调试任务。仅在 CMake Tools 中选择 `arm-none-eabi-gcc` 编译器并不足以配置交叉编译；未加载工具链时，Windows 下的编译器探测会带入 `--major-image-version`、`kernel32` 等 Windows 链接参数并失败。更新配置后执行 `CMake: Configure`；若 `build-zephyr` 已缓存其他工具链，先执行 `CMake: Delete Cache and Reconfigure`。
+VS Code CMake Tools 默认按 `.vscode/settings.json` 在 `build-firmware` 中构建真实固件，指定 `ZEPHYR_TOOLCHAIN_VARIANT=gnuarmemb`，由 Zephyr 选择交叉工具链；不再加载仅用于骨架校验的 `cmake/toolchains/arm-none-eabi.cmake`。首次打开应用文件夹时，先让 VS Code 继承已配置好的 Zephyr、GNU ARM 和 SDK 环境，再通过 UI 执行 `CMake: Configure`；打开生成的多根工作区后，工作区会保存上述环境供 UI 使用。已有窗口需重新加载工作区以读取新设置，活动工程应为 `apollo-fct-test`。离线骨架校验使用上面的显式命令，并通过 `-DZEPHYR_FIRMWARE=OFF` 区分真实固件。
 
 ## 主机逻辑测试
 

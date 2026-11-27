@@ -1,9 +1,10 @@
 {
-    "cmake.buildDirectory": "${workspaceFolder}/build-zephyr",
+    "cmake.sourceDirectory": "${workspaceFolder}",
+    "cmake.buildDirectory": "${workspaceFolder}/build-firmware",
     "cmake.generator": "Ninja",
     "cmake.configureSettings": {
-        "CMAKE_TOOLCHAIN_FILE": "${workspaceFolder}/cmake/toolchains/arm-none-eabi.cmake",
-        "PLATFORM": "zephyr",
-        "ZEPHYR_FIRMWARE": "OFF"
+        "ZEPHYR_FIRMWARE": "ON",
+        "BOARD": "apollo_stm32h743",
+        "ZEPHYR_TOOLCHAIN_VARIANT": "gnuarmemb"
     }
 }

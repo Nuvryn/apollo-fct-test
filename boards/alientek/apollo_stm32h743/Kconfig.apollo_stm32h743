@@ -1,0 +1,7 @@
+# ALIENTEK Apollo STM32H743 board configuration
+
+# Copyright (c) 2024 ALIENTEK
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_APOLLO_STM32H743
+	select SOC_STM32H743XX

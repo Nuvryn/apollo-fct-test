@@ -425,3 +425,29 @@
 - 仓库外官方例程的ETH-DIAG v4增量保存为tools/vendor-ethernet-diagnostics.json，应用工具按原版和输出SHA256验证五个源文件，保留GB18030/CRLF与备份；不包含完整厂家工程及固件产物。临时脚本、渲染图片和模拟产物留在tmp并忽略。
 - 推送前检查：主机12/12测试通过；普通及F5调试固件构建通过，两个compile_commands.json均存在；差异空白检查通过。官方补丁在原版副本验证仅检查、精确重现v4、备份、重复执行与任一源文件不匹配时拒绝写入。
 - 历史板端局部结果包括电脑抓到发送数据、MAC内部回环通过及官方v4弱偏置测试运行/恢复成功；当前最终Zephyr版本的实网RX、ARP/Ping、UDP回显仍待排查与重新验证。PC4/PC5偏置对比尚未实现。
+
+## 2026-11-27：接入仓库内板级定义
+
+- 按用户要求直接使用 `D:/BaiduSyncdisk/apollo_stm32h743` 中另一台 PC 使用的板级定义，将 6 个板级文件复制至 `boards/alientek/apollo_stm32h743/`；逐文件 SHA256 比较与源文件一致，未修改原始 DTS、默认配置或调试 runner。基础 DTS SHA256：`10ed6dbd9fbc28e35076f34ad1ceff799be8c42fab8ebc126277e6c33579bfcb`。
+- 固件分支在 `find_package(Zephyr ...)` 前将工程根目录加入 `BOARD_ROOT`。构建日志及缓存确认基础 DTS 来自本仓库，不再依赖 Zephyr 源码树中的同名板级目录；继续自动加载现有 `boards/apollo_stm32h743.overlay`。
+- 验证版本为 `852a994` 之上的未提交板级接入工作区。工具环境：Zephyr 4.4.2、ARM GCC 14.3.1、Zephyr SDK 主机工具 1.0.1；构建进程设置 `ZEPHYR_TOOLCHAIN_VARIANT=gnuarmemb`、`GNUARMEMB_TOOLCHAIN_PATH=D:/software/arm-gcc`、`ZEPHYR_SDK_INSTALL_DIR=D:/software/zephyr-sdk-1.0.1`。
+- 软件验证：`cmake -G Ninja -DZEPHYR_FIRMWARE=ON -DBOARD=apollo_stm32h743 -S . -B build-firmware` 配置成功；`cmake --build build-firmware -j 4` 完整编译链接成功，生成 ELF/HEX/BIN。Flash 占用 427088 字节，RAM 占用 216232 字节；`compile_commands.json` 存在，包含真实应用编译命令且未使用离线 `zephyr_stubs`。
+- 检查生成的 `edt.pickle`、`zephyr.dts` 和配置：CAN1 为 PA11 RX/PA12 TX、500kbit/s；DS0/DS1 分别为 PB1/PB0；Shell 使用 USART1；SDRAM 为 `0xc0000000` 的 32MB；LCD 为 1024×600；无 `zephyr,code-partition`，Flash 加载偏移为 0。ELF 首个加载段为 `0x08000000`。
+- `ctest --test-dir build-tests --output-on-failure` 通过 12/12；导入文件尾随空白检查和 `git diff --check` 通过。上述仅为软件和构建验证，未烧录本次固件，板端启动、显示、CAN、触摸及以太网测试仍待用户确认。
+- 固件 SHA256：ELF `c83924b94d245b9ba033978a1762c06d8d43744b63902392088fcaab7917641b`；HEX `b1f1bfd27ac025795e42464bcb9115688e1223ccb1e2713a1a9f48acc9e78884`；BIN `756c8e1c87189ec29810f8f9ab1ae3d34e86a8c514b88647be2f274252911d9c`。BIN 烧录地址为 `0x08000000`。
+- 本次仅保存接入改动与验证记录，未提交或推送。开始任务前已有 `.vscode/settings.json` 将固件开关设为 ON 的用户修改，本次未改写该文件。
+
+### CMake Tools 多根工作区与工具链配置修正
+
+- 用户报告 CMake 插件似乎无法识别应用。检查 VS Code 的 CMake 输出确认插件已使用应用目录作为 `-S`，实际失败为进程未设置 `ZEPHYR_TOOLCHAIN_VARIANT`，且无法发现 Zephyr SDK，导致 Configure 中断。旧 UI 设置还沿用骨架专用工具链与 `build-zephyr`。
+- 将 `.vscode/settings.json` 调整为真实固件入口：应用目录为 source，构建目录为 `build-firmware`，启用固件并指定板名和 `gnuarmemb`；删除骨架工具链和 PLATFORM 参数。生成的工作区关闭随活动文件自动切换 CMake 工程，默认选择应用目录，并排除只供阅读的 SDK 根目录。
+- 工作区生成逻辑把成功配置所用的 `ZEPHYR_BASE`、`ZEPHYR_TOOLCHAIN_VARIANT`、`GNUARMEMB_TOOLCHAIN_PATH`、`ZEPHYR_SDK_INSTALL_DIR` 写入本机生成文件的 `cmake.configureEnvironment`，使插件 UI 配置可复用这些路径。仓库模板不固定任何本机 SDK 路径，VS Code 全局设置未修改。
+- 验证：按 UI 配置重新配置并构建 `build-firmware` 成功；使用生成的环境和 `.vscode` 配置，在全新的 `build-ui-config-check-veitiyq9` 中 Configure 成功。CMake File API 返回应用源目录、`apollo_fct_test` 项目、`app` 库和 `zephyr_final` 固件目标，证明插件所依赖的工程模型可生成。额外检查当前 CMake Tools 1.25.10 支持所用设置，以及任意带空格目录的活动工程和排除列表生成；`git diff --check` 通过。
+- 固件 BIN SHA256 与本节前述板级接入构建一致。本次未在 VS Code UI 内点击 Configure/Build，未进行板端测试；用户需重新打开生成的 `build-firmware/apollo-fct-test.code-workspace` 以加载设置。改动仍未提交或推送。
+
+### 提交前验证与待验证项
+
+- 用户已在 VS Code UI 中完成固件构建，并于 2026-11-27 明确要求提交、推送当前工程；按该要求提前提交板级接入与工作区配置，板端功能仍未确认通过。
+- 本次提交基于 `852a994`，包含仓库内板级文件、`BOARD_ROOT` 接入、CMake 生成多根工作区、CMake Tools 配置及相应说明。Zephyr 源码目录中的 HTML 文档构建调整不属于本仓库，不随本次提交推送。
+- 提交前复核：`cmake --build build-firmware -j 4` 成功，Ninja 报告无需重新构建；使用 MinGW GCC 15.2.0 执行 `cmake -G Ninja -S tests -B build-tests -DCMAKE_C_COMPILER=D:/software/mingw64/bin/gcc.exe`、`cmake --build build-tests -j 4` 和 `ctest --test-dir build-tests --output-on-failure`，主机测试通过 12/12；差异空白检查通过。
+- 板端启动、显示、CAN、触摸与以太网仍待对应固件版本的实板验证，以上软件验证不能替代板端测试。

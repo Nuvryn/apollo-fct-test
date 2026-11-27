@@ -1,0 +1,14 @@
+# ALIENTEK Apollo STM32H743 默认配置
+# HSE = 25MHz, SYSCLK = 480MHz (由 DTS 配置)
+# PLL 参数由 DTS 节点 &pll { div-m/div-n/div-p/div-q/div-r } 控制
+
+# 时钟
+CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC=480000000
+
+# 控制台
+CONFIG_SERIAL=y
+CONFIG_UART_CONSOLE=y
+
+# CAN
+CONFIG_CAN=y
+CONFIG_CAN_STM32H7_FDCAN=y

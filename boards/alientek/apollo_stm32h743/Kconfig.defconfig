@@ -1,0 +1,8 @@
+# ALIENTEK Apollo STM32H743 Kconfig defaults
+
+# Copyright (c) 2024 ALIENTEK
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_APOLLO_STM32H743
+
+endif # BOARD_APOLLO_STM32H743
