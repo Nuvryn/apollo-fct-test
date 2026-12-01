@@ -66,6 +66,9 @@ PA9/PA10连接的CH340仍作为Shell串口，与SWD分开。
   附加仍会失败，此时使用下载调试入口恢复，或手动复位暂停后再附加。
 - 原生DAP需要ST-Link V2固件V2J24及以上；本机实际检测为V2J37S7。
 - 找不到OpenOCD/GDB：检查上述环境变量及SDK目录结构；本配置使用SDK自带OpenOCD，不依赖PATH中的openocd。
+- `Invalid BOARD`：本工程的Apollo板级定义位于仓库 `boards/alientek/apollo_stm32h743`，
+  CMake会自动清除旧构建中指向Zephyr源码树的板级目录缓存并重新发现，保留其余调试配置。
+  若仍失败，检查配置输出的 `Found BOARD.dts` 路径以及该目录的 `board.yml` 是否存在。
 - 找不到ST-Link：检查USB驱动、电缆、接地与板端供电，关闭其他占用调试器的程序。
 - 不停在main：Zephyr驱动初始化发生在main之前，先查看串口启动日志；
   可以临时移除runToEntryPoint、设置breakAfterReset=true，从复位开始排查。

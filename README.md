@@ -21,6 +21,8 @@ cmake --build build-firmware -j 2
 
 生成的工作区将 CMake Tools 活动工程固定为应用目录，并通过 `cmake.exclude` 排除用于阅读的 Zephyr、modules 等根目录，避免浏览内核文件时误切换构建工程。它还把本次成功配置所用的 Zephyr、GNU ARM 和 SDK 环境保存到本机工作区的 `cmake.configureEnvironment`，后续通过 UI 配置时沿用这些路径；这些值不会写入仓库的通用设置。
 
+应用文件夹和生成的多根工作区均将 CMake Tools 构建并行数限制为 2，与调试任务一致。若 Windows 下出现 `internal compiler error: Segmentation fault`，先用 `cmake --build build-firmware -j 2` 重试；这表示编译器异常退出，报出的头文件行号不一定是源码缺陷。若低并行仍在同一处稳定复现，保留完整编译命令和日志，再以 `-j 1` 检查并收集预处理源码，继续排查工具链。低并行构建通过只能说明当前未复现，不能单独证明原因为内存不足。
+
 ## 使用
 
 USART1 PA9/PA10，115200、8N1、无流控；串口终端关闭本地回显。进入 `apollo:~$` 后：

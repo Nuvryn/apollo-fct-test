@@ -4,6 +4,17 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(ZEPHYR_FIRMWARE)
     set(BOARD apollo_stm32h743 CACHE STRING "Zephyr board")
     list(APPEND BOARD_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+    # Older builds cached the Apollo board inside the Zephyr source tree.
+    # Zephyr passes cached BOARD_DIRECTORIES to its lookup as an explicit filter,
+    # so BOARD_ROOT alone cannot relocate it to this repository.
+    if(BOARD MATCHES "^apollo_stm32h743([/@]|$)" AND DEFINED BOARD_DIRECTORIES)
+        set(apollo_board_directory "${CMAKE_CURRENT_SOURCE_DIR}/boards/alientek/apollo_stm32h743")
+        if(NOT apollo_board_directory IN_LIST BOARD_DIRECTORIES)
+            message(STATUS "Rediscovering Apollo board in application BOARD_ROOT")
+            unset(BOARD_DIRECTORIES CACHE)
+            unset(BOARD_DIR CACHE)
+        endif()
+    endif()
     # Discard the config cached by the retired standalone 3.6 build.
     if(MBEDTLS_CONFIG_FILE MATCHES "apollo_mbedtls_config[.]h$")
         unset(MBEDTLS_CONFIG_FILE CACHE)

@@ -2,6 +2,7 @@
     "cmake.sourceDirectory": "${workspaceFolder}",
     "cmake.buildDirectory": "${workspaceFolder}/build-firmware",
     "cmake.generator": "Ninja",
+    "cmake.parallelJobs": 2,
     "cmake.configureSettings": {
         "ZEPHYR_FIRMWARE": "ON",
         "BOARD": "apollo_stm32h743",

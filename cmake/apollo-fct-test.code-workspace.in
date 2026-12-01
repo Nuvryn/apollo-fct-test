@@ -2,6 +2,7 @@
     "folders": @APOLLO_WORKSPACE_FOLDERS@,
     "settings": {
         "cmake.autoSelectActiveFolder": false,
+        "cmake.parallelJobs": 2,
         "cmake.defaultActiveFolder": @APOLLO_WORKSPACE_APPLICATION_FOLDER@,
         "cmake.exclude": @APOLLO_WORKSPACE_CMAKE_EXCLUDE@,
         "cmake.configureEnvironment": @APOLLO_WORKSPACE_CMAKE_ENVIRONMENT@,
