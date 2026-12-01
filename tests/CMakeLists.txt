@@ -12,6 +12,11 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 add_test(NAME fct_state_and_hardware_sequences COMMAND fct_tests)
 
+add_executable(fct_shell_tests fct_shell_tests.c)
+target_include_directories(fct_shell_tests PRIVATE shell_shim .. ../app)
+target_compile_options(fct_shell_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME fct_shell_guidance COMMAND fct_shell_tests)
+
 find_package(Threads REQUIRED)
 add_subdirectory(../third_party/lwip lwip-library)
 add_executable(lwip_tests lwip/lwip_tests.c lwip/host_osal.c

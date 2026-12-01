@@ -29,7 +29,7 @@ static struct netif s_netif;
 static support_eth_status_t s_status;
 static atomic_t s_registered;
 static atomic_t s_link_dirty;
-static atomic_t s_rx_log = 1;
+static atomic_t s_rx_log;
 static uint32_t s_last_rx_error;
 static bool s_registration_started, s_mac_started;
 K_MUTEX_DEFINE(s_admin);

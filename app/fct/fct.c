@@ -33,30 +33,97 @@ typedef struct
  * also requires explicit selection for external traffic and write tests; it does
  * not imply that every flagged case waits for operator confirmation.
  */
+static const char s_display_prepare[] =
+    "Connect the 7-inch 1024x600 RGB LCD to J3 with power off; check pin 1; use external 12V power.";
+static const char s_display_action[] =
+    "Observe the full sequence; when asked, enter fct confirm pass|fail; fct stop cancels.";
+static const char s_lcd_expect[] =
+    "Red/green/blue/white/black, color bars and grid; correct colors, complete borders, no missing lines.";
+static const char s_lvgl_expect[] =
+    "Animated scene and timing/pixel-check output; inspect the image, then confirm. Processing FPS is not panel refresh FPS.";
+static const char s_partial_expect[] =
+    "Moving dirty regions; pixel checks and FPS/CPU-idle/background-latency statistics. Compare CPU and DMA2D runs.";
+static const char s_can_prepare[] =
+    "P10=CAN, shared USB OTG unused; CAN_H/L and GND to an active peer; same bitrate, bus termination at both ends.";
+static const char s_eth_prepare[] =
+    "Connect LAN8720 RJ45 to PC Ethernet; set that adapter to e.g. 192.168.88.200/24; board=192.168.88.210/24.";
 static const fct_case_t s_cases[] = {
-    {{"gpio", "GPIO controller readiness only; no electrical test", false, 1000}, fct_run_gpio},
-    {{"i2c", "I2C2 controller readiness only; no device function test", false, 1000}, fct_run_i2c},
-    {{"led", "Observe DS0/DS1 blinking, then fct confirm pass|fail", true, 30000}, fct_run_led},
-    {{"keys", "Release all keys, then press/release WK_UP KEY2 KEY1 KEY0", true, 60000}, fct_run_keys},
-    {{"lwip", "lwIP UDP/IPv4 software loopback only; no Ethernet PHY test", false, 3000}, fct_run_lwip},
-    {{"can-loopback", "Classic CAN1 internal loopback, std/ext; no P10/transceiver test", false, 3000}, fct_run_can_loopback},
-    {{"can-tx", "Use fct can tx <bitrate> <std|ext> <id> <hex|->; external ACK required", true, 7000}, fct_run_can_tx},
-    {{"can-rx", "Use fct can rx <bitrate> <std|ext> <id> <wait_ms>; P10 and peer required", true, 7000}, fct_run_can_rx},
-    {{"lcd", "1024x600 RGB565 colors/grid; fct confirm pass|fail", true, 60000}, fct_run_lcd},
-    {{"dma2d", "DMA2D RGB565 fill/copy SDRAM readback; overwrites display, backlight off", false, 10000}, fct_run_dma2d},
-    {{"lcd-dma2d", "DMA2D LCD colors/grid; fct confirm pass|fail", true, 60000}, fct_run_lcd_dma2d},
-    {{"tls", "Native Mbed TLS SHA256/PSA RNG/client setup only; no handshake", false, 10000}, fct_run_tls},
-    {{"eeprom-read", "Use fct eeprom read <offset> <length>; read only", true, 5000}, fct_run_eeprom_read},
-    {{"eeprom-test", "Explicit write test at 0xf8..0xff; backup/restore, power loss may lose data", true, 5000}, fct_run_eeprom_test},
-    {{"lvgl-cpu", "LVGL software rendering + CPU flush; observe and confirm", true, 120000}, fct_run_lvgl_cpu},
-    {{"lvgl-dma2d", "Same LVGL scene + DMA2D flush; observe and confirm", true, 120000}, fct_run_lvgl_dma2d},
-    {{"lvgl-draw-cpu", "SW fill/blend + CPU flush; observe and confirm", true, 120000}, fct_run_lvgl_draw_cpu},
-    {{"lvgl-draw-dma2d", "Native DMA2D fill/blend + CPU flush; observe and confirm", true, 120000}, fct_run_lvgl_draw_dma2d},
-    {{"lvgl-partial-cpu", "Dirty regions + CPU copy; background latency and CPU idle", true, 120000}, fct_run_lvgl_partial_cpu},
-    {{"lvgl-partial-dma2d", "Dirty regions + IRQ DMA2D copy; background latency and CPU idle", true, 120000}, fct_run_lvgl_partial_dma2d},
-    {{"touch", "Identify FT/GT controller; click five LCD targets and confirm", true, 120000}, fct_run_touch},
-    {{"ethernet", "LAN8720 cable/link + UDP echo at 192.168.88.210:5001; PC confirmation", true, 90000}, fct_run_ethernet},
-    {{"ethernet-tx", "Continuous UDP broadcast to port 5002 every 1s; fct stop", true, 0}, fct_run_ethernet_tx},
+    {{"gpio", "GPIO controller readiness only; no electrical test", false, 1000,
+        "fct run gpio", "Power the board; GPIO controllers for the onboard LEDs and keys must be available.",
+        "No button operation or external wiring needed; wait for the result.",
+        "PASS when the GPIO controllers are ready; LED/key electrical behavior is not exercised."}, fct_run_gpio},
+    {{"i2c", "I2C2 controller readiness only; no device function test", false, 1000,
+        "fct run i2c", "Power the board; I2C2 uses PH4=SCL, PH5=SDA.",
+        "Wait for the controller check; use fct i2c probe 0x50 for a separate EEPROM ACK check.",
+        "PASS means I2C2 is ready; use EEPROM tests to verify an actual device."}, fct_run_i2c},
+    {{"led", "Observe DS0/DS1 blinking, then fct confirm pass|fail", true, 30000,
+        "fct run led", "Keep onboard DS0/PB1 and DS1/PB0 visible.",
+        "Watch both LEDs; after the confirmation prompt, enter fct confirm pass|fail.",
+        "DS0 flashes three times, then DS1 flashes three times; both end off."}, fct_run_led},
+    {{"keys", "Release all keys, then press/release WK_UP KEY2 KEY1 KEY0", true, 60000,
+        "fct run keys", "Release WK_UP, KEY2, KEY1 and KEY0 before starting; keep them released for idle sampling.",
+        "Press then release the named key in order: WK_UP, KEY2, KEY1, KEY0.",
+        "Each press/release is detected; PASS after all four, with no manual confirmation."}, fct_run_keys},
+    {{"lwip", "lwIP UDP/IPv4 software loopback only; no Ethernet PHY test", false, 3000,
+        "fct run lwip", "The lwIP software stack must have initialized at boot; no cable or PC is needed.",
+        "Wait for the automatic loopback result.",
+        "UDP payloads match on 127.0.0.1; use ethernet to test LAN8720 and the cable."}, fct_run_lwip},
+    {{"can-loopback", "Classic CAN1 internal loopback, std/ext; no P10/transceiver test", false, 3000,
+        "fct run can-loopback", "CAN1 must be available; external peer and cable are not required.",
+        "Wait for internal standard/extended frame checks.",
+        "Both frames return with matching ID, length and payload; external CAN wiring is not verified."}, fct_run_can_loopback},
+    {{"can-tx", "Classic CAN external transmit; active peer ACK required", true, 7000,
+        "fct can tx <bitrate> <std|ext> <id> <hex|->", s_can_prepare,
+        "Example: fct can tx 500000 std 0x123 01020304; peer must ACK, not listen-only; verify its capture.",
+        "TX completes and controller stays error-active; confirm the payload in the peer's capture."}, fct_run_can_tx},
+    {{"can-rx", "Classic CAN external receive; matching peer frame required", true, 7000,
+        "fct can rx <bitrate> <std|ext> <id> <wait_ms>", s_can_prepare,
+        "Example: fct can rx 500000 std 0x123 3000; have the peer send this format/ID during the wait.",
+        "A matching data frame and its payload are printed; controller stays error-active."}, fct_run_can_rx},
+    {{"lcd", "1024x600 RGB565 colors/grid; fct confirm pass|fail", true, 60000,
+        "fct run lcd", s_display_prepare, s_display_action, s_lcd_expect}, fct_run_lcd},
+    {{"dma2d", "DMA2D RGB565 fill/copy SDRAM readback; overwrites display, backlight off", false, 10000,
+        "fct run dma2d", "Framebuffer SDRAM and DMA2D must be ready; this overwrites the framebuffer and turns the backlight off.",
+        "Wait for automatic fill/copy and pixel-readback checks; no visual confirmation is requested.",
+        "PASS after all pixels match; a dark screen is expected during this test."}, fct_run_dma2d},
+    {{"lcd-dma2d", "DMA2D LCD colors/grid; fct confirm pass|fail", true, 60000,
+        "fct run lcd-dma2d", s_display_prepare, s_display_action, s_lcd_expect}, fct_run_lcd_dma2d},
+    {{"tls", "Native Mbed TLS SHA256/PSA RNG/client setup only; no handshake", false, 10000,
+        "fct run tls", "Native Mbed TLS/PSA must be enabled; no network connection or TLS server is needed.",
+        "Wait for version, SHA256, random-generator and client-context checks.",
+        "PASS for the local library checks; no TLS network handshake is attempted."}, fct_run_tls},
+    {{"eeprom-read", "AT24C02 read only; requires offset and length", true, 5000,
+        "fct eeprom read <offset> <length>", "Onboard AT24C02 at 0x50 on I2C2 (PH4/PH5); offset+length must fit in 256 bytes.",
+        "Example: fct eeprom read 0x00 32; wait for hexadecimal data; EEPROM contents are not written.",
+        "Requested bytes are printed and the read completes; existing data values depend on prior use."}, fct_run_eeprom_read},
+    {{"eeprom-test", "Explicit write test at 0xf8..0xff; backup/restore, power loss may lose data", true, 5000,
+        "fct eeprom test", "AT24C02 must respond at 0x50; keep power stable; save important data first (last page 0xf8..0xff is written).",
+        "Wait for backup, pattern writes, readback and restore; do not reset or unplug power.",
+        "All patterns match and original eight bytes are restored; RESTORE FAILED requires saving the logged backup."}, fct_run_eeprom_test},
+    {{"lvgl-cpu", "LVGL software rendering + CPU flush; observe and confirm", true, 120000,
+        "fct run lvgl-cpu", s_display_prepare, s_display_action, s_lvgl_expect}, fct_run_lvgl_cpu},
+    {{"lvgl-dma2d", "Same LVGL scene + DMA2D flush; observe and confirm", true, 120000,
+        "fct run lvgl-dma2d", s_display_prepare, s_display_action, s_lvgl_expect}, fct_run_lvgl_dma2d},
+    {{"lvgl-draw-cpu", "SW fill/blend + CPU flush; observe and confirm", true, 120000,
+        "fct run lvgl-draw-cpu", s_display_prepare, s_display_action, s_lvgl_expect}, fct_run_lvgl_draw_cpu},
+    {{"lvgl-draw-dma2d", "Native DMA2D fill/blend + CPU flush; observe and confirm", true, 120000,
+        "fct run lvgl-draw-dma2d", s_display_prepare, s_display_action, s_lvgl_expect}, fct_run_lvgl_draw_dma2d},
+    {{"lvgl-partial-cpu", "Dirty regions + CPU copy; background latency and CPU idle", true, 120000,
+        "fct run lvgl-partial-cpu", s_display_prepare, s_display_action, s_partial_expect}, fct_run_lvgl_partial_cpu},
+    {{"lvgl-partial-dma2d", "Dirty regions + IRQ DMA2D copy; background latency and CPU idle", true, 120000,
+        "fct run lvgl-partial-dma2d", s_display_prepare, s_display_action, s_partial_expect}, fct_run_lvgl_partial_dma2d},
+    {{"touch", "Identify FT/GT controller; click five LCD targets and confirm", true, 120000,
+        "fct run touch", s_display_prepare,
+        "Use the LCD's connected touch panel; tap and release each of five targets, then confirm when prompted.",
+        "FT/GT controller identity and coordinates print; all five targets register at the touched positions."}, fct_run_touch},
+    {{"ethernet", "LAN8720 cable/link + UDP echo at 192.168.88.210:5001; PC confirmation", true, 90000,
+        "fct run ethernet", s_eth_prepare,
+        "After UDP echo appears, send to board port 5001 within 30s and verify exact replies on PC; confirm when asked.",
+        "Link negotiates, ping replies, UDP payloads echo unchanged; use fct net status for RX/TX counters."}, fct_run_ethernet},
+    {{"ethernet-tx", "Continuous UDP broadcast to port 5002 every 1s; fct stop", true, 0,
+        "fct run ethernet-tx", s_eth_prepare,
+        "Capture the wired adapter in Wireshark (udp.dstport == 5002), or receive UDP on port 5002; fct stop ends the test.",
+        "One 128-byte APOLLO-ETH-TX broadcast per second with increasing seq; stopping reports CANCELLED, not PASS."}, fct_run_ethernet_tx},
 };
 
 static fct_eeprom_read_t s_eeprom_read; /* EEPROM parameters copied for the current session. */
@@ -102,7 +169,7 @@ size_t fct_count(void)
 }
 
 /**
- * @brief Look up a case's name, description, interactive flag and timeout.
+ * @brief Look up a case's identity, execution limits and operator instructions.
  * @param[in] index Registry index in the range 0 to fct_count()-1.
  * @return Pointer to constant registry data, or NULL if the index is out of range.
  * @note Requires no initialization or locking. The returned object has static
@@ -494,7 +561,19 @@ static void fct_execute(size_t index, bool batch)
         if (result == 0)
         {
             fct_output("START %s: %s", s_cases[index].info.id, s_cases[index].info.description);
-            result = s_cases[index].run(&context);
+            fct_output("Command: %s", s_cases[index].info.command);
+            fct_output("Prepare: %s", s_cases[index].info.prepare);
+            fct_output("Action: %s", s_cases[index].info.action);
+            fct_output("Expect: %s", s_cases[index].info.expect);
+            /* Serial/LCD guidance time is outside the test's elapsed-time limit.
+             * A stop received while printing must still prevent hardware access.
+             */
+            context.started_ms = osal_get_tick_ms();
+            result = fct_checkpoint(&context);
+            if (result == 0)
+            {
+                result = s_cases[index].run(&context);
+            }
             if (result == 0)
             {
                 result = fct_checkpoint(&context);

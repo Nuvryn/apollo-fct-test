@@ -451,3 +451,43 @@
 - 本次提交基于 `852a994`，包含仓库内板级文件、`BOARD_ROOT` 接入、CMake 生成多根工作区、CMake Tools 配置及相应说明。Zephyr 源码目录中的 HTML 文档构建调整不属于本仓库，不随本次提交推送。
 - 提交前复核：`cmake --build build-firmware -j 4` 成功，Ninja 报告无需重新构建；使用 MinGW GCC 15.2.0 执行 `cmake -G Ninja -S tests -B build-tests -DCMAKE_C_COMPILER=D:/software/mingw64/bin/gcc.exe`、`cmake --build build-tests -j 4` 和 `ctest --test-dir build-tests --output-on-failure`，主机测试通过 12/12；差异空白检查通过。
 - 板端启动、显示、CAN、触摸与以太网仍待对应固件版本的实板验证，以上软件验证不能替代板端测试。
+
+## 2026-11-29 GCC异常退出与IDE构建并行数
+
+- 用户报告touch_test.c包含STM32 HAL RCC头时，Arm GNU Toolchain 14.3.Rel1的GCC发生internal compiler error / Segmentation fault。头文件行号为异常发生位置，尚无证据表明该类型声明存在源码缺陷。
+- 使用相同工具链执行 `cmake --build build-firmware -j 2`，touch_test.c编译成功，后续遇到旧构建目录缺少生成文件zephyr/syscall_list.h。重新执行固件CMake配置后，两路并行完成1510项构建步骤并链接成功，生成ELF/HEX/BIN和compile_commands.json，未再复现ICE。保留日志build-firmware/ice-recovery-build.log；有一条lwIP第三方未使用函数告警。
+- 将应用.vscode/settings.json和生成工作区模板的cmake.parallelJobs都设为2，与原debug任务一致；已重新生成工作区并用JSON解析确认两个入口均生效。这是保守缓解，尚未确定崩溃与并行度或系统内存的因果关系；未更换工具链、未修改HAL头或板端代码。
+- 本次产物Flash427088B、主RAM216232B、SRAM3为14016B，未烧录。差异检查通过，改动留在工作区，未提交推送。
+- 按用户要求获取远程：初次连接GitHub失败，随后fetch及pull --ff-only成功；本地与origin/feature均为4aba6e0，远程没有新增提交需要合并。
+
+## 2026-11-29 调试构建Invalid BOARD缓存迁移
+
+- 用户F5配置任务报Invalid BOARD。复现并核查build-debug缓存：BOARD_DIR=BOARD_DIR-NOTFOUND，BOARD_DIRECTORIES仍指向Zephyr源码树中的旧Apollo目录；板级定义已经迁入本仓库。Zephyr boards.cmake会把缓存目录作为list_boards.py的显式筛选参数，故单纯追加BOARD_ROOT无法重新定位。
+- 在工程find_package(Zephyr)之前，仅针对Apollo且缓存未含当前仓库板级目录时清除BOARD_DIRECTORIES/BOARD_DIR两项缓存，重新按BOARD_ROOT发现。保留其余调试配置，避免用户手工删除整个构建目录。
+- 验证原失败缓存迁移后Configure成功，Found BOARD.dts及两项板级目录缓存均指向本仓库；build-debug以-j 2编译链接通过，生成调试ELF/HEX/BIN，Flash561608B、主RAM217632B。再次读取.vscode/tasks.json并用原process任务参数执行Configure成功，没有再次迁移；确认EXTRA_CONF_FILE=debug.conf、-Og、断言及compile_commands.json保留。普通build-firmware再次Configure也通过。
+- 配置/构建日志保存于各构建目录的board-cache相关log，调试操作说明已补充。仅完成软件验证，未烧录、未提交推送。
+
+## 2026-11-29 网络测试成功反馈与关闭默认RX日志
+
+- 用户明确反馈当前网络测试成功，并提供14:43的ETH RX日志：无硬件错误、目标为本机MAC、IPv4/ICMP请求从192.168.88.100发往192.168.88.210。接收方向已有板端实测证据；用户未提供完整UDP脚本输出或此前硬件问题的具体修复原因，不据此补推根因。
+- 按用户要求将Zephyr后端RX日志默认值改为关闭，Shell帮助和测试说明同步；`fct net rx-log off`可立即关闭已运行旧固件的打印，`on`仍可手动开启排障。显式状态查询和网络收发不依赖日志开启。
+- 现有网口主机回归覆盖默认不输出、状态为off以及手动on/off，定向测试通过；普通和调试固件构建通过，compile_commands.json保留，差异检查通过。
+- 新版尚未烧录，需复位后运行ethernet并验证无逐帧打印且网络仍可用。用户此前通过结论对应改动前版本，不沿用为本版板测通过；改动保留工作区，未提交推送。
+
+## 2026-11-29 FCT命令发现与测试操作说明
+
+- 验证版本：`4aba6e0` 之上的当前未提交工作区，包含前述IDE缓存恢复与默认关闭RX日志改动。为23个测试登记完整Command、Prepare、Action、Expect，覆盖接线/供电、CAN与USB互斥及有效ACK对端、EEPROM写入范围与恢复、电容触摸目标、显示预期和网口电脑地址/端口/发包时间。说明使用现有英文串口日志格式，硬件条件按仓库硬件与对应测试文档核对。
+- `fct list`列出实际测试ID和启动命令；`fct run`不带参数等效列出，不会启动；根帮助和子命令帮助指向`fct list`/`fct info <id>`。`info`可在测试期间查询，显示完整说明及总超时；零超时明确提示使用stop。参数不全的CAN/EEPROM测试提示查阅专用命令。
+- 测试START后先输出操作说明，再执行测试；说明输出不计入总超时，说明期间收到stop仍在进入测试函数前取消。说明不会额外等待用户确认，应先info并完成准备。MAC/PHY回环增加前置步骤和验证范围，后端返回ENOLINK时显示Not started与status检查提示，不再误显示已经执行后的FAIL。
+- 软件验证：`cmake --build build-tests -j 2`、`ctest --test-dir build-tests --output-on-failure`通过13/13。新增Shell主机检查执行真实shell.c，覆盖命令注册/无参数run/带参数命令提示/info/回环准入与结果；FCT检查覆盖全部登记说明的完整性与192字节输出上限、打印顺序、说明延迟不触发超时，以及说明期间取消EEPROM测试时零读写。
+- `cmake --build build-firmware -j 2`与`cmake --build build-debug -j 2`均通过，两个compile_commands.json均存在。普通固件Flash433272B、主RAM216240B；调试固件Flash567888B、主RAM217640B。相对本轮说明改动前主RAM不增加，说明常量占用Flash。
+- 本次普通HEX SHA256：`df906c729b386434063a4b0e23e9e46aae34bbb95e9cb9d0365ef82c1fac3331`；调试HEX SHA256：`4099024de56692bc960d4271b3a82cb6d90b8b3bc984d26968918b33b40815cb`。
+- 待板端验证：烧录对应固件，执行`fct --help`、`fct list`、`fct run`、`fct info ethernet`及`fct run ethernet`，核对完整说明、UDP回显与默认无逐帧RX日志；LED/LCD等核对启动提示与实际现象。以上仅软件验证通过，未烧录，尚无用户对新版的板测确认；保留工作区，不提交或推送。
+
+## 2026-12-01 按用户要求提交与推送当前改动
+
+- 用户明确要求将当前改动commit并推送，按项目提交规范的用户提前提交例外执行；本次提交不代表新版板端测试已通过。
+- 内容按构建修复和FCT操作提示两类整理：迁移旧Apollo板级目录缓存、限制IDE构建并行数；23项测试的前置条件/操作/预期说明、命令发现、回环未开始提示、默认关闭网口逐帧RX日志，以及相关主机检查和文档。
+- 提交前再次执行cmake --build build-tests -j 2和ctest --test-dir build-tests --output-on-failure，主机13/13通过；cmake --build build-firmware -j 2和cmake --build build-debug -j 2均成功且无需重新构建，固件对应2026-11-29本笔记记录的HEX版本。git diff --check通过。
+- 当前网络历史成功反馈仍只对应用户当时运行的版本；新版提示流程、回环准入提示、关闭默认RX日志后的实网回归尚待用户确认。未新增NAND或其他外设实现。
+- 提交身份使用仓库初始提交作者Neo <180612222+Nuvryn@users.noreply.github.com>，目标分支origin/feature，普通推送，不改写远程历史。

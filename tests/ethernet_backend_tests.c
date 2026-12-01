@@ -165,6 +165,11 @@ int main(void)
     uint8_t received[100]; assert(pbuf_copy_partial(packet, received, 100, 0) == 100);
     assert(memcmp(received, s_payload, 100) == 0 && !s_nodes[0].used && !s_nodes[1].used && s_nodes[2].used);
     trace_rx_packet(packet, 0);
+    assert(s_trace_length == 0);
+    support_eth_status_t initial_status;
+    assert(support_eth_status(&initial_status) == 0 && !initial_status.rx_log_enabled);
+    support_eth_set_rx_log(true);
+    trace_rx_packet(packet, 0);
     assert(strstr(s_trace, "ETH RX len=100") && strstr(s_trace, "type=0x") && strstr(s_trace, "ETH RX 0060:"));
     size_t logged = s_trace_length;
     support_eth_set_rx_log(false); trace_rx_packet(packet, 0); assert(s_trace_length == logged);

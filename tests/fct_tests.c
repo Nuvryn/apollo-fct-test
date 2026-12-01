@@ -98,6 +98,11 @@ static bool s_animate_keys;
 static int s_led_levels[2];
 static unsigned int s_probe_count;
 static bool s_cancel_on_start;
+static bool s_cancel_on_prepare;
+static unsigned int s_guide_stage;
+static unsigned int s_guide_count;
+static uint32_t s_guide_delay_ms;
+static const fct_case_info_t *s_guide_info;
 static int s_can_token;
 static unsigned int s_critical_depth;
 static bool s_can_started;
@@ -434,6 +439,43 @@ static void test_eeprom_original(void)
 
 static void test_output(const char *text)
 {
+    if (strncmp(text, "START ", 6) == 0)
+    {
+        assert(s_guide_stage == 0U);
+        s_guide_info = NULL;
+        for (size_t idx = 0; idx < fct_count(); idx++)
+        {
+            const fct_case_info_t *info = fct_info(idx);
+            size_t length = strlen(info->id);
+            if (strncmp(text + 6, info->id, length) == 0 && text[6 + length] == ':')
+            {
+                s_guide_info = info;
+                break;
+            }
+        }
+        assert(s_guide_info != NULL);
+        s_guide_stage = 1U;
+    }
+    else if (s_guide_stage != 0U)
+    {
+        const char *labels[] = {"Command", "Prepare", "Action", "Expect"};
+        const char *fields[] = {s_guide_info->command, s_guide_info->prepare, s_guide_info->action, s_guide_info->expect};
+        char expected[192];
+        int length = snprintf(expected, sizeof(expected), "%s: %s", labels[s_guide_stage - 1U], fields[s_guide_stage - 1U]);
+        assert(length > 0 && (size_t)length < sizeof(expected));
+        assert(strcmp(text, expected) == 0);
+        s_now += s_guide_delay_ms;
+        if (s_guide_stage == 2U && s_cancel_on_prepare)
+        {
+            s_cancel_on_prepare = false;
+            assert(fct_stop() == 0);
+        }
+        if (++s_guide_stage == 5U)
+        {
+            s_guide_stage = 0U;
+            s_guide_count++;
+        }
+    }
     if (strstr(text, "EEPROM RESTORE FAILED") != NULL) { s_eeprom_restore_warning = true; }
     if (s_cancel_on_start && strncmp(text, "START ", 6) == 0)
     {
@@ -578,6 +620,26 @@ int main(void)
     s_task_result = 0;
     assert(fct_init(test_output) == 0);
     assert(fct_init(test_output) == -EALREADY);
+    for (size_t idx = 0; idx < fct_count(); idx++)
+    {
+        const fct_case_info_t *info = fct_info(idx);
+        const char *fields[] = {info->command, info->prepare, info->action, info->expect};
+        for (size_t field = 0; field < sizeof(fields) / sizeof(fields[0]); field++)
+        {
+            assert(fields[field] != NULL && fields[field][0] != '\0');
+            assert(strlen(fields[field]) + strlen("Prepare: ") < 192U);
+        }
+    }
+    /* Operator guidance can take longer than the test's deadline to print. */
+    s_guide_delay_ms = 5000U;
+    assert(fct_start("gpio") == 0 && fct_process_next(0) == 0);
+    assert(test_result(0, FCT_PASS).elapsed_ms < 1000U && s_guide_count == 1U);
+    s_guide_delay_ms = 0U;
+    /* Cancellation during prerequisites must prevent even the EEPROM backup read. */
+    s_cancel_on_prepare = true;
+    assert(fct_start("eeprom-test") == 0 && fct_process_next(0) == 0);
+    (void)test_result(13, FCT_CANCELLED);
+    assert(s_eeprom_reads == 0U && s_eeprom_writes == 0U);
     assert(fct_process_next(0) == -ETIMEDOUT);
     assert(fct_confirm(true) == -EINVAL);
     assert(fct_stop() == -EALREADY);

@@ -31,6 +31,10 @@ typedef struct
     const char *description;
     bool interactive;
     uint32_t timeout_ms; /* Overall case timeout in milliseconds; zero disables the limit. */
+    const char *command; /* Complete launch syntax, including parameterized cases. */
+    const char *prepare; /* Operator prerequisites; printed before hardware is exercised. */
+    const char *action;  /* What to do during the test and when to confirm/stop. */
+    const char *expect;  /* Observable passing behavior and relevant scope limits. */
 } fct_case_info_t;
 
 /** RAM-only result snapshot; elapsed time and reason are filled when case processing ends. */
@@ -58,7 +62,7 @@ int fct_init(void (*output)(const char *text));
 size_t fct_count(void);
 
 /**
- * @brief Get the fixed description of a case by index.
+ * @brief Get a case's fixed metadata and operator instructions by index.
  * @param[in] index Registry index in the range 0 to fct_count()-1.
  * @return Pointer to read-only registry data, or NULL if out of range.
  * @note Valid before initialization. Do not modify or free the returned object.

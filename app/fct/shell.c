@@ -62,12 +62,15 @@ static int cmd_list(const struct shell *shell, size_t argc, char **argv)
 {
     (void) argc;
     (void) argv;
+    shell_print(shell, "Tests (not Shell subcommands); details: fct info <id>");
     for (size_t idx = 0; idx < fct_count(); idx++)
     {
         const fct_case_info_t *info = fct_info(idx);
         shell_print(shell, "%s [%s]: %s", info->id,
             info->interactive ? "interactive" : "automatic", info->description);
+        shell_print(shell, "  Command: %s", info->command);
     }
+    shell_print(shell, "fct run all runs automatic cases only; use fct results / fct stop.");
     return 0;
 }
 
@@ -84,11 +87,23 @@ static int cmd_info(const struct shell *shell, size_t argc, char **argv)
         const fct_case_info_t *info = fct_info(idx);
         if (strcmp(argv[1], info->id) == 0)
         {
-            shell_print(shell, "%s: %s; timeout=%u ms", info->id, info->description,
-                (unsigned int) info->timeout_ms);
+            shell_print(shell, "%s: %s", info->id, info->description);
+            shell_print(shell, "Command: %s", info->command);
+            shell_print(shell, "Prepare: %s", info->prepare);
+            shell_print(shell, "Action: %s", info->action);
+            shell_print(shell, "Expect: %s", info->expect);
+            if (info->timeout_ms == 0U)
+            {
+                shell_print(shell, "Timeout: none; use fct stop to end.");
+            }
+            else
+            {
+                shell_print(shell, "Timeout: %u ms; guide output is excluded.", (unsigned int) info->timeout_ms);
+            }
             return 0;
         }
     }
+    shell_print(shell, "Unknown test '%s'; use fct list.", argv[1]);
     return fct_shell_result(shell, -ENOENT);
 }
 
@@ -100,11 +115,22 @@ static int cmd_info(const struct shell *shell, size_t argc, char **argv)
 static int cmd_run(const struct shell *shell, size_t argc, char **argv)
 {
     int result;
-    (void) argc;
+    if (argc == 1U)
+    {
+        return cmd_list(shell, argc, argv);
+    }
     result = fct_start(argv[1]);
     if (result == 0)
     {
         shell_print(shell, "Accepted; use fct results / fct stop");
+    }
+    else if (result == -ENOENT)
+    {
+        shell_print(shell, "Unknown test '%s'; use fct list, then fct info <id>.", argv[1]);
+    }
+    else if (result == -EINVAL)
+    {
+        shell_print(shell, "This test may need parameters; use fct info %s for its Command line.", argv[1]);
     }
     return fct_shell_result(shell, result);
 }
@@ -339,7 +365,14 @@ static int cmd_net_loopback(const struct shell *shell, size_t argc, char **argv)
 {
     (void)argc; (void)argv;
     if (fct_busy()) { return fct_shell_result(shell, -EBUSY); }
+    shell_print(shell, "Prepare: keep cable connected; run fct run ethernet, wait for Link, then fct stop and wait for idle.");
+    shell_print(shell, "Expect: MAC internal TX/RX payload matches; PHY and cable data paths are excluded.");
     int result = support_eth_mac_loopback();
+    if (result == -ENOLINK)
+    {
+        shell_print(shell, "Not started: initialize Ethernet and establish link first; check fct net status.");
+        return fct_shell_result(shell, result);
+    }
     shell_print(shell, "MAC internal loopback: %s (%d); excludes PHY/cable", result == 0 ? "PASS" : "FAIL", result);
     return fct_shell_result(shell, result);
 }
@@ -353,7 +386,14 @@ static int cmd_net_phy_loopback(const struct shell *shell, size_t argc, char **a
 {
     (void)argc; (void)argv;
     if (fct_busy()) { return fct_shell_result(shell, -EBUSY); }
+    shell_print(shell, "Prepare: run fct run ethernet with cable connected, wait for Link, then fct stop and wait for idle.");
+    shell_print(shell, "Expect: data matches through RMII and PHY loopback; cable traffic is excluded; wait for renegotiation afterwards.");
     int result = support_eth_phy_loopback();
+    if (result == -ENOLINK)
+    {
+        shell_print(shell, "Not started: initialize Ethernet and establish link first; check fct net status.");
+        return fct_shell_result(shell, result);
+    }
     shell_print(shell, "PHY near-end loopback: %s (%d); includes RMII, excludes cable; wait for renegotiation",
         result == 0 ? "PASS" : "FAIL", result);
     return fct_shell_result(shell, result);
@@ -373,7 +413,7 @@ static int cmd_net_rx_log(const struct shell *shell, size_t argc, char **argv)
     return 0;
 }
 SHELL_STATIC_SUBCMD_SET_CREATE(s_net_commands,
-    SHELL_CMD_ARG(rx-log, NULL, "on|off; full raw RX dump (default on)", cmd_net_rx_log, 2, 0),
+    SHELL_CMD_ARG(rx-log, NULL, "on|off; full raw RX dump (default off)", cmd_net_rx_log, 2, 0),
     SHELL_CMD_ARG(phy-loopback, NULL, "LAN8720 near-end loopback; requires idle FCT and initialized link", cmd_net_phy_loopback, 1, 0),
     SHELL_CMD_ARG(loopback, NULL, "MAC internal loopback; requires idle FCT and initialized link", cmd_net_loopback, 1, 0),
     SHELL_CMD_ARG(status, NULL, "Physical LAN8720 link, IP and packet counters", cmd_net_status, 1, 0),
@@ -381,9 +421,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(s_net_commands,
 SHELL_STATIC_SUBCMD_SET_CREATE(s_fct_commands,
     SHELL_CMD(net, &s_net_commands, "Physical Ethernet diagnostics", NULL),
     SHELL_CMD_ARG(lcd-log, NULL, "on|off|clear|test; mirror FCT output on LCD", cmd_lcd_log, 2, 0),
-    SHELL_CMD_ARG(list, NULL, "List implemented tests", cmd_list, 1, 0),
-    SHELL_CMD_ARG(info, NULL, "Describe one test", cmd_info, 2, 0),
-    SHELL_CMD_ARG(run, NULL, "Run <id|all>; all excludes interactive tests", cmd_run, 2, 0),
+    SHELL_CMD_ARG(list, NULL, "List test IDs and launch commands (led, touch, ethernet, ...)", cmd_list, 1, 0),
+    SHELL_CMD_ARG(info, NULL, "<id>; preparation, actions and expected results; IDs: fct list", cmd_info, 2, 0),
+    SHELL_CMD_ARG(run, NULL, "[id|all]; no argument lists tests; inspect first: fct info <id>", cmd_run, 1, 1),
     SHELL_CMD_ARG(status, NULL, "Worker state", cmd_status, 1, 0),
     SHELL_CMD_ARG(results, NULL, "RAM-only results", cmd_results, 1, 0),
     SHELL_CMD_ARG(stop, NULL, "Request cancellation", cmd_stop, 1, 0),
@@ -395,4 +435,5 @@ SHELL_STATIC_SUBCMD_SET_CREATE(s_fct_commands,
 /* Publish the root in Zephyr's iterable command section. The Shell follows
  * subcommand pointers and invokes the selected handler; main() need not register it.
  */
-SHELL_CMD_REGISTER(fct, &s_fct_commands, "Apollo V1 functional tests", NULL);
+SHELL_CMD_REGISTER(fct, &s_fct_commands,
+    "Apollo V1 functional tests\nTest IDs: fct list\nPreparation and expected results: fct info <id>", NULL);
